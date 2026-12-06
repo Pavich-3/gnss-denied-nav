@@ -1,13 +1,9 @@
-# NFR-9: Nav2 goals in room.sdf for nav2_goal_sender_node (stand), map frame.
-# Room interior x -1.425..8.425, y -1.425..6.425; island x 1.5..5.5, y 1.7..3.3;
-# pillar (7.0, 5.0) r 0.2; wall stub x 4.5, y 5.0..6.5; box near (0, 5).
-nav2_goal_sender_node:
-  ros__parameters:
-    # x, y, yaw (rad), one goal after another
-    goals: [7.8, 5.8, 1.5708,     # far corner: 0.6 m from both walls, 1.1 m from the pillar
-            3.5, 4.4, 3.1416,     # behind the island (seen from the start), facing west
-            0.0, 0.0, 0.0]        # back to the start
-    goal_names: ['far corner', 'behind the island', 'back to start']
-    goal_timeout: 300.0           # s (simulation time) per goal
-    start_delay: 20.0             # s before the first goal: costmaps fill, localization settles
-    screenshot_delay: 10.0        # s after a goal is accepted: the global path is in RViz
+nav2_goal_sender_node:  # NFR-9: цілі Nav2 у room.sdf (стенд), система координат map
+  ros__parameters:  # кімната x -1.425..8.425, y -1.425..6.425; острів x 1.5..5.5, y 1.7..3.3
+    goals: [7.8, 5.8, 1.5708,     # x, y, yaw (рад); дальній кут: 0.6 м від стін, 1.1 м від колони
+            3.5, 4.4, 3.1416,     # за островом (вид зі старту), на захід; колона (7.0, 5.0) r 0.2
+            0.0, 0.0, 0.0]        # назад до старту; виступ стіни x 4.5, y 5.0..6.5; ящик ~(0, 5)
+    goal_names: ['far corner', 'behind the island', 'back to start']  # по черзі, одна за одною
+    goal_timeout: 300.0           # с (час симуляції) на одну ціль
+    start_delay: 20.0             # с до першої цілі: заповнення костмап, усталення локалізації
+    screenshot_delay: 10.0        # с після прийняття цілі: глобальний шлях уже видно в RViz

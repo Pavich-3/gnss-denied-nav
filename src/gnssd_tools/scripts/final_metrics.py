@@ -1,47 +1,37 @@
 #!/usr/bin/env python3
 """
-Final evaluation, stage 2: one row of metrics per run of the final series -> results/final/runs.csv.
+Один рядок метрик на кожен запуск фінальної серії -> results/final/runs.csv.
 
-Input: the per-run extracts of final_extract.py (results/final_work/runs/) and
-the side files of every bag (run_info.yaml, loop_closures.yaml, resources.csv,
-nodes.csv). Output columns (m, deg, s, %, MiB):
+Вхід: витяги final_extract.py (results/final_work/runs/) і файли кожного bag
+(run_info.yaml, loop_closures.yaml, resources.csv, nodes.csv). Стовпці (m, deg, s, %, MiB):
 
-  identity     bag, scenario, world, seed, laps, duration_s, path_m, rtf
-  model        gyro_bias, odom_scale_lin, odom_scale_ang (drawn per run)
-  per estimate (odom = /odom, base = /odometry/filtered, corr = TF map -> base_link):
-               <e>_ate_rmse, <e>_ate_mean, <e>_ate_max      translation, NOT aligned
-               <e>_head_rmse, <e>_head_max                  heading, deg
+  ідентифікація bag, scenario, world, seed, laps, duration_s, path_m, rtf
+  модель       gyro_bias, odom_scale_lin, odom_scale_ang (випадкові для кожного запуску)
+  для кожної оцінки (odom = /odom, base = /odometry/filtered, corr = TF map -> base_link):
+               <e>_ate_rmse, <e>_ate_mean, <e>_ate_max      переміщення, без вирівнювання
+               <e>_head_rmse, <e>_head_max                  курс, град
                <e>_loop_final, <e>_loop_max, <e>_loop_mean  NFR-3 (loop_closure_error.py)
-  slam         loop_closures, alarms (/correction_valid -> false), graph_nodes (scans in the graph)
-  route        linear_speed (m/s; from run_info.yaml since experiments-v1.1, else empty)
-  NFR-4        base_rate_mean, base_rate_min        /odometry/filtered, 1 s windows while moving
+  slam         loop_closures, alarms (/correction_valid -> false), graph_nodes
+  маршрут      linear_speed (м/с, з run_info.yaml; у старших запусках порожньо)
+  NFR-4        base_rate_mean, base_rate_min        /odometry/filtered, вікна 1 с під час руху
   NFR-5        scan_lat_median, scan_lat_p95, scan_lat_max, scan_lat_growth, scan_coverage
   NFR-6/7      cpu_core_mean, cpu_total_mean, cpu_core_noclock, cpu_total_noclock, rss_peak
-  dropout      drop_start, drop_end, <base|corr>_<before|during|after>_rmse,
-               lost_latency (scan LOST - outage start), alarm_latency (INVALID - lidar back),
-               drop_nodes_ok (all system nodes in every census row during the outage),
-               drop_base_rate_min
-  recovery     switch_t, init_pos_err, init_head_err, after_rmse, after_max, conv_time
+  втрата       drop_start, drop_end, <base|corr>_<before|during|after>_rmse, drop_base_rate_min,
+               lost_latency (scan LOST - початок втрати), alarm_latency (INVALID - лідар знову є),
+               drop_nodes_ok (усі вузли системи присутні під час втрати)
+  відновлення  switch_t, init_pos_err, init_head_err, after_rmse, after_max, conv_time
 
-Matching an estimate to the ground truth: nearest ground-truth stamp within
-MAX_DT (10 ms, as evo's default association); no alignment.
+Оцінка зіставляється з еталоном за найближчою міткою в межах MAX_DT, без вирівнювання.
 
-NFR-5 (no scan queue), the measurable criterion: slam_toolbox publishes a
-map -> odom for every scan it processes, stamped scan stamp + transform_timeout
-(0.2 s, slam_toolbox.yaml). The processing latency of a scan is the receive
-time of that map -> odom minus the scan stamp. No queue = the latency stays
-below one scan period (p95 < 0.1 s) and does not grow (median of the second
-half of the run - median of the first half = scan_lat_growth <= 0.01 s), and
-almost every scan that arrives while slam_toolbox runs gets its map -> odom
-(scan_coverage; start-up, a restart at a mode switch and outages excluded).
+NFR-5 (немає черги сканів): затримка скану = час отримання його map -> odom мінус
+мітка скану. Черги немає, якщо p95 затримки < 0.1 с, затримка не зростає
+(scan_lat_growth = медіана другої половини - медіана першої <= 0.01 с) і майже кожен
+скан отримує map -> odom (scan_coverage, без проміжків > 1 с між обробленими сканами).
 
-NFR-6 /clock artifact: ekf_filter_node and slam_toolbox (C++) handle the
-1 kHz /clock of the simulation (use_sim_time); measured cost 5.7 % of one
-core per C++ node. sensor_monitor_node and map_manager_node run
-without use_sim_time, so their share is 0. cpu_*_noclock
-subtracts 5.7 % per C++ system process present in a sample.
+NFR-6: ekf_filter_node і slam_toolbox (C++, use_sim_time) обробляють /clock симуляції
+1 кГц; cpu_*_noclock віднімає виміряну вартість цього для кожного C++ процесу системи.
 
-Run with the Python of evo's venv:
+Запуск Python із venv evo:
   ~/.venvs/evo/bin/python src/gnssd_tools/scripts/final_metrics.py
 """
 
@@ -61,13 +51,13 @@ REPO = Path(__file__).resolve().parents[3]
 RUNS = REPO / 'results' / 'final_work' / 'runs'
 OUT = REPO / 'results' / 'final' / 'runs.csv'
 
-MAX_DT = 0.01                 # s, estimate <-> ground truth association
-MOVING_SPEED = 0.05           # m/s, "the robot is moving"
-TRANSFORM_TIMEOUT = 0.2       # s, slam_toolbox stamps map -> odom with scan stamp + this
-CLOCK_COST_CPP = 5.7          # % of one core per C++ node with use_sim_time
+MAX_DT = 0.01                 # с, асоціація оцінка <-> еталонна траєкторія
+MOVING_SPEED = 0.05           # м/с, поріг "робот рухається"
+TRANSFORM_TIMEOUT = 0.2       # с, мітка map -> odom у slam_toolbox = мітка скану + це
+CLOCK_COST_CPP = 5.7          # % ядра на C++ вузол з use_sim_time
 CORES = 8
-CONVERGED = 0.1               # m, recovery: error below this ...
-HOLD = 5.0                    # s, ... for this long
+CONVERGED = 0.1               # м, відновлення: похибка нижче цього ...
+HOLD = 5.0                    # с, ... протягом цього часу
 SYSTEM_PROCESSES = ('ekf_filter_node', 'async_slam_toolbox_node',
                     'localization_slam_toolbox_node', 'sensor_monitor_node', 'map_manager_node')
 CPP_PROCESSES = ('ekf_filter_node', 'async_slam_toolbox_node', 'localization_slam_toolbox_node')
@@ -80,7 +70,7 @@ def wrap(angle):
 
 
 def errors(est, gt):
-    """Time, position error and heading error (rad) of est (t, x, y, yaw) vs the ground truth."""
+    """Обчислити похибки положення і курсу оцінки в часі."""
     i = np.clip(np.searchsorted(gt[:, 0], est[:, 0]), 1, len(gt) - 1)
     i = i - ((est[:, 0] - gt[i - 1, 0]) < (gt[i, 0] - est[:, 0]))
     ok = np.abs(gt[i, 0] - est[:, 0]) <= MAX_DT
@@ -103,7 +93,7 @@ def moving_mask(gt):
 
 
 def base_rate(base_t, gt, start=None, end=None):
-    """Messages per 1 s window (mean, min) over windows in which the robot moves all the time."""
+    """Обчислити частоту повідомлень під час руху робота."""
     moving = moving_mask(gt)
     start = math.ceil(gt[0, 0]) if start is None else start
     end = math.floor(gt[-1, 0]) if end is None else end
@@ -116,7 +106,7 @@ def base_rate(base_t, gt, start=None, end=None):
 
 
 def scan_latency(scan, m2o):
-    """NFR-5: latency of every processed scan; median, p95, max, growth, coverage."""
+    """Обчислити статистику затримки обробки сканів."""
     if not len(m2o):
         return {}
     first_receive = {}
@@ -128,11 +118,7 @@ def scan_latency(scan, m2o):
     latency = np.array([first_receive[round(s, 6)] - s for s in stamps[processed]])
     times = stamps[processed]
     half = len(latency) // 2
-    # Coverage counts only scans that arrived while slam_toolbox was running: between
-    # the first and the last processed scan, outside gaps > 1 s between processed scans
-    # (start-up, the restart at a mode switch, a lidar outage). A missing map -> odom
-    # there is a scan slam_toolbox skipped.
-    running = (stamps >= times[0]) & (stamps <= times[-1])
+    running = (stamps >= times[0]) & (stamps <= times[-1])  # лише поки slam_toolbox працює
     for gap_start, gap_end in zip(times[:-1], times[1:]):
         if gap_end - gap_start > 1.0:
             running &= ~((stamps > gap_start) & (stamps < gap_end))
@@ -145,13 +131,13 @@ def scan_latency(scan, m2o):
 
 
 def resources(bag):
-    """System CPU (mean of per-sample sums, raw and without the /clock artifact), peak RSS."""
+    """Обчислити використання CPU і пам'яті системою."""
     samples = {}
     with open(bag / 'resources.csv') as f:
         for row in csv.DictReader(f):
             if row['process'] in SYSTEM_PROCESSES:
                 samples.setdefault(row['wall_time'], []).append(row)
-    times = sorted(samples)[1:]          # the first psutil sample is always 0 % CPU
+    times = sorted(samples)[1:]          # перша вибірка psutil завжди дає 0 % CPU
     core, core_noclock, rss = [], [], []
     for t in times:
         rows = samples[t]
@@ -167,7 +153,7 @@ def resources(bag):
 
 
 def census_ok(bag, start, end):
-    """Tell whether every system node is in every node-census row taken during [start, end]."""
+    """Перевірити, що всі вузли системи працювали весь час."""
     with open(bag / 'nodes.csv') as f:
         rows = [r for r in csv.DictReader(f) if start <= float(r['sim_time']) <= end]
     return bool(rows) and all(all(n in r['nodes'].split(';') for n in SYSTEM_NODES)

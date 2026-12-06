@@ -1,20 +1,18 @@
 """
-Record one experiment run with rosbag2.
+Записати один запуск експерименту за допомогою rosbag2.
 
-Usage:
+Використання:
   ros2 launch gnssd_bringup record.launch.py scenario:=loop seed:=1
   ros2 launch gnssd_bringup record.launch.py scenario:=loop seed:=1 out_dir:=/tmp/bags
 
-Creates  <out_dir>/<scenario>_seed<seed>_<YYYYmmdd_HHMMSS>/  containing
-  - the rosbag2 recording (sqlite3 storage, read by `evo_* bag2`);
-  - run_info.yaml written by run_info_writer_node (scenario, seed, noise
-    parameters actually used, git commit, Gazebo version);
-  - loop_closures.yaml written by loop_closure_monitor_node;
-  - resources.csv written by resource_logger_node (CPU / RSS of the system nodes);
-  - nodes.csv written by node_census_node (running ROS nodes every 5 s).
+Створює <out_dir>/<scenario>_seed<seed>_<YYYYmmdd_HHMMSS>/ з
+  - записом rosbag2 (sqlite3, читається `evo_* bag2`);
+  - run_info.yaml (сценарій, seed, параметри шуму, git-коміт, версія Gazebo);
+  - loop_closures.yaml (замикання циклу), resources.csv (CPU / RSS вузлів системи),
+    nodes.csv (запущені вузли ROS кожні 5 с).
 
-The seed given here is only a label for the bag. The seed that drives the
-noise is passed to sim.launch.py; run.launch.py feeds both from one argument.
+seed тут лише мітка запису (шум задає seed у sim.launch.py). Топіки, що з'являються
+пізніше (напр. /map), записуються, щойно з'являться.
 """
 
 from datetime import datetime
@@ -26,9 +24,7 @@ from launch.actions import DeclareLaunchArgument, ExecuteProcess, LogInfo, Opaqu
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-# Everything needed to evaluate a run. Topics that appear later (e.g. /map
-# once slam_toolbox has processed scans) are recorded as soon as they exist.
-TOPICS = [
+TOPICS = [  # усе для оцінювання; пізніші топіки записуються, щойно з'являться
     '/clock', '/tf', '/tf_static',
     '/scan_raw', '/scan', '/imu_raw', '/imu', '/joint_states',
     '/odom_raw', '/odom', '/cmd_vel',
@@ -38,22 +34,15 @@ TOPICS = [
     '/diagnostics', '/correction_valid', '/map_manager/events',
 ]
 
-# sqlite3 is the rosbag2 default in Humble and is read by evo's `bag2` command.
-STORAGE = 'sqlite3'
+STORAGE = 'sqlite3'  # типове для rosbag2 у Humble, читається командою `bag2` в evo
 
 
 def repository_root():
-    """
-    Return the repository folder (the one that contains src/).
-
-    With `colcon build --symlink-install` this file is a symlink into
-    src/gnssd_bringup/launch/, so following the link leads back to the
-    repository. Otherwise fall back to the current working directory.
-    """
+    """Повернути теку репозиторію, що містить src/."""
     launch_dir = os.path.dirname(os.path.realpath(__file__))
     package_dir = os.path.dirname(launch_dir)
     src_dir = os.path.dirname(package_dir)
-    if os.path.basename(src_dir) == 'src':
+    if os.path.basename(src_dir) == 'src':  # --symlink-install: realpath веде назад у src/
         return os.path.dirname(src_dir)
     return os.getcwd()
 

@@ -1,36 +1,32 @@
 #!/usr/bin/env python3
 """
-Final evaluation, stage 4: the figures of the thesis -> results/final/fig/ (PNG 300 dpi + PDF).
+Рисунки дипломної роботи -> results/final/fig/ (PNG 300 dpi + PDF).
 
-One style for all figures: labels and legends in Ukrainian, SI units, no titles
-inside the image (the captions are in the thesis), the same colour for each
-estimate everywhere:
-    еталон (ground truth) black, одометрія grey, базовий шар blue,
-    скоригована оцінка orange.
+Єдиний стиль: підписи українською, одиниці SI, без заголовків на зображенні;
+кольори всюди однакові (еталон чорний, одометрія сіра, базовий шар синій,
+скоригована оцінка помаранчева); терміни в LABEL - як у тексті роботи.
 
-Inputs: results/final/runs.csv, the extracts in results/final_work/runs/,
-maps/final_room_s1.*, maps/final_wh_s1.* and, for figure 6, the last /map of
-one warehouse_dropout bag. The list of figures is in results/final/summary.md.
+Вхід: results/final/runs.csv, results/final_work/runs/, maps/final_room_s1.*,
+maps/final_wh_s1.* і останній /map одного bag warehouse_dropout (рисунок 6).
+Перелік рисунків - у results/final/summary.md.
 
-Run with the Python of evo's venv:
+Запуск Python із venv evo:
   ~/.venvs/evo/bin/python src/gnssd_tools/scripts/final_figures.py
 """
 
 from collections import defaultdict
 import csv
 from pathlib import Path
-import sys
 
 import matplotlib
 matplotlib.use('Agg')
-import matplotlib.pyplot as plt  # noqa: E402  (must come after matplotlib.use)
+import matplotlib.pyplot as plt  # noqa: E402  (лише після matplotlib.use)
 from matplotlib.ticker import FuncFormatter  # noqa: E402
 import numpy as np  # noqa: E402
+from rosbags.highlevel import AnyReader  # noqa: E402
+from rosbags.typesys import get_typestore, Stores  # noqa: E402
 from scipy import stats  # noqa: E402
 import yaml  # noqa: E402
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from map_to_png import read_bag  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[3]
 RUNS_CSV = REPO / 'results' / 'final' / 'runs.csv'
@@ -38,14 +34,21 @@ EXTRACTS = REPO / 'results' / 'final_work' / 'runs'
 FIG = REPO / 'results' / 'final' / 'fig'
 
 COLOR = {'gt': '#1A1A1A', 'odom': '#9AA0A6', 'base': '#2F6DB5', 'corr': '#E07A1F'}
-LABEL = {'gt': 'еталон', 'odom': 'одометрія', 'base': 'базовий шар',
+LABEL = {'gt': 'еталонна траєкторія', 'odom': 'колісна одометрія', 'base': 'базовий шар',
          'corr': 'скоригована оцінка'}
 SCENARIO_LABEL = {
-    'room_loop': 'кімната,\nпетля', 'room_long': 'кімната,\n10 кіл',
-    'room_loc': 'кімната,\nлокалізація', 'room_dropout': 'кімната,\nвтрата лідара',
-    'warehouse_loop': 'склад,\nпетля', 'warehouse_loc': 'склад,\nлокалізація',
-    'warehouse_dropout': 'склад,\nвтрата лідара', 'warehouse_recovery': 'склад,\nвідновлення'}
-OUTAGE_LABEL = 'втрата лідара'
+    'room_loop': 'Кімната,\n2 кола', 'room_long': 'Кімната,\n10 кіл',
+    'room_loc': 'Кімната,\nлокалізація', 'room_dropout': 'Кімната,\nвтрата даних\nлідара',
+    'warehouse_loop': 'Склад,\n1 коло', 'warehouse_loc': 'Склад,\nлокалізація',
+    'warehouse_dropout': 'Склад,\nвтрата даних\nлідара',
+    'warehouse_recovery': 'Склад,\nвідновлення'}
+OUTAGE_LABEL = 'втрата даних лідара'
+PROCESS_LABEL = {'ekf_filter_node': 'EKF\n(базовий шар)',
+                 'async_slam_toolbox_node': 'SLAM\n(картографування)',
+                 'localization_slam_toolbox_node': 'SLAM\n(локалізація)',
+                 'sensor_monitor_node': 'Вузол\nконтролю даних',
+                 'map_manager_node': 'Вузол керування\nкартою'}
+NFR1_LABEL = 'межа NFR-1 (0,2 м)'
 
 plt.rcParams.update({
     'font.family': 'DejaVu Sans', 'font.size': 10, 'axes.labelsize': 10,
@@ -55,19 +58,32 @@ plt.rcParams.update({
 
 
 def decimal_comma(value, _position):
-    """Tick label with the Ukrainian decimal comma (0,12 instead of 0.12)."""
+    """Відформатувати підпис поділки з десятковою комою."""
     return f'{value:g}'.replace('.', ',').replace('-', '\u2212')
 
 
-def save(figure, name, keep_x=False):
-    """
-    Write <name>.png (300 dpi) and <name>.pdf.
+def capitalize(text):
+    """Зробити першу літеру підпису великою."""
+    if not text or not text[0].isalpha() or not text[0].islower():
+        return text
+    if len(text) > 1 and text[1] == ',':
+        return text
+    return text[0].upper() + text[1:]
 
-    Linear axes get decimal commas; log axes keep their 10^n labels. keep_x: the
-    x tick labels are names set by hand (scenarios, processes) - leave them.
-    """
+
+def save(figure, name, keep_x=False, keep_y=False):
+    """Зберегти рисунок у png і pdf з оформленими підписами."""
+    for legend in figure.legends:
+        for text in legend.get_texts():
+            text.set_text(capitalize(text.get_text()))
     for axes in figure.axes:
-        pairs = [(axes.yaxis, axes.get_yscale())]
+        axes.set_xlabel(capitalize(axes.get_xlabel()))
+        axes.set_ylabel(capitalize(axes.get_ylabel()))
+        legend = axes.get_legend()
+        if legend is not None:
+            for text in legend.get_texts():
+                text.set_text(capitalize(text.get_text()))
+        pairs = [] if keep_y else [(axes.yaxis, axes.get_yscale())]  # keep: підписи вручну
         if not keep_x:
             pairs.append((axes.xaxis, axes.get_xscale()))
         for axis, scale in pairs:
@@ -75,7 +91,7 @@ def save(figure, name, keep_x=False):
                 axis.set_major_formatter(FuncFormatter(decimal_comma))
     FIG.mkdir(parents=True, exist_ok=True)
     figure.savefig(FIG / f'{name}.png', dpi=300)
-    figure.savefig(FIG / f'{name}.pdf', metadata={'CreationDate': None})  # reproducible file
+    figure.savefig(FIG / f'{name}.pdf', metadata={'CreationDate': None})  # відтворюваний файл
     plt.close(figure)
     print(f'{name}: png + pdf')
 
@@ -88,8 +104,7 @@ def load_runs():
         by[r['scenario']].append(r)
     for s in by:
         by[s].sort(key=lambda r: int(r['seed']))
-    # Figures 9 and 10 use the main series only (not the speed runs of experiments-v1.1).
-    return [r for r in rows if r['scenario'] in SCENARIO_LABEL], by
+    return [r for r in rows if r['scenario'] in SCENARIO_LABEL], by  # рис. 9, 10: основна серія
 
 
 def extract(row):
@@ -97,7 +112,7 @@ def extract(row):
 
 
 def position_error(est, gt):
-    """Time and position error of est (t, x, y, ...) vs the nearest ground-truth sample."""
+    """Обчислити похибку положення оцінки в часі."""
     i = np.clip(np.searchsorted(gt[:, 0], est[:, 0]), 1, len(gt) - 1)
     i = i - ((est[:, 0] - gt[i - 1, 0]) < (gt[i, 0] - est[:, 0]))
     ok = np.abs(gt[i, 0] - est[:, 0]) <= 0.01
@@ -114,7 +129,6 @@ def shade_outage(axes, start, end, label=True):
                  label=OUTAGE_LABEL if label else None)
 
 
-# ---------------------------------------------------------------------------------------------
 def fig01(by):
     scenarios = list(SCENARIO_LABEL)
     figure, axes = plt.subplots(figsize=(10, 4.2))
@@ -130,20 +144,23 @@ def fig01(by):
             for line in parts[element]:
                 line.set(color='#333333', linewidth=0.8)
         axes.plot([], [], 's', color=COLOR[est], alpha=0.75, label=LABEL[est])
-    axes.axhline(0.2, color='#D9534F', linestyle='--', linewidth=1, label='поріг NFR-1, 0,2 м')
+    axes.axhline(0.2, color='#D9534F', linestyle='--', linewidth=1, label=NFR1_LABEL)
     axes.set_yscale('log')
     axes.set_xticks(np.arange(len(scenarios)))
     axes.set_xticklabels([SCENARIO_LABEL[s] for s in scenarios])
-    axes.set_ylabel('ATE (RMSE), м')
-    axes.legend(ncol=4, loc='upper left')
+    axes.set_ylabel('ATE, м')  # далі: прості числа (0,01 / 0,1 / 1) замість 10^n
+    axes.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f'{v:g}'.replace('.', ',')))
+    axes.legend(ncol=4, loc='lower center', bbox_to_anchor=(0.5, 1.0), frameon=False)
     save(figure, 'fig01_ate_boxplots', keep_x=True)
 
 
 def fig02(by):
     figure, panels = plt.subplots(1, 2, figsize=(11, 4.6),
                                   gridspec_kw={'width_ratios': [1, 1.6]})
-    for axes, scenario in zip(panels, ('room_loop', 'warehouse_loop')):
+    for axes, scenario, title in zip(panels, ('room_loop', 'warehouse_loop'),
+                                     ('Кімната', 'Склад')):
         d = extract(median_run(by[scenario]))
+        axes.set_title(title, fontsize=10)
         for est in ('odom', 'base', 'corr', 'gt'):
             a = d[est]
             axes.plot(a[:, 1], a[:, 2], color=COLOR[est], label=LABEL[est],
@@ -153,7 +170,9 @@ def fig02(by):
         axes.set_aspect('equal')
         axes.set_xlabel('x, м')
         axes.set_ylabel('y, м')
-    panels[0].legend(loc='center')
+    handles, labels = panels[0].get_legend_handles_labels()  # спільна легенда під панелями
+    figure.legend(handles, labels, ncol=4, loc='upper center', bbox_to_anchor=(0.5, 0.07),
+                  frameon=False)
     save(figure, 'fig02_trajectories')
 
 
@@ -164,7 +183,7 @@ def fig03(by):
     for est in ('base', 'corr'):
         t, err = position_error(d[est], d['gt'])
         axes.plot(t, err, color=COLOR[est], linewidth=0.9, label=LABEL[est])
-    axes.axhline(0.2, color='#D9534F', linestyle='--', linewidth=1, label='поріг NFR-1, 0,2 м')
+    axes.axhline(0.2, color='#D9534F', linestyle='--', linewidth=1, label=NFR1_LABEL)
     axes.set_xlabel('час, с')
     axes.set_ylabel('похибка положення, м')
     axes.set_ylim(bottom=0)
@@ -173,7 +192,7 @@ def fig03(by):
 
 
 def error_curves(rows):
-    """Per run: travelled distance, distance from the start and base / corr error (on gt times)."""
+    """Обчислити похибки від пройденої відстані для кожного запуску."""
     curves = []
     for row in rows:
         d = extract(row)
@@ -215,8 +234,10 @@ def fig04(by):
         right.plot(centres, mean, color=COLOR[est], marker='o', markersize=3, label=LABEL[est])
         right.fill_between(centres, mean - std, mean + std, color=COLOR[est], alpha=0.2, lw=0)
     left.set_xlabel('пройдена відстань, м')
-    right.set_xlabel('відстань від старту, м')
-    for axes in (left, right):
+    right.set_xlabel('відстань від точки старту, м')
+    for axes, title in ((left, 'Залежно від пройденої відстані'),
+                        (right, 'Залежно від відстані до точки старту')):
+        axes.set_title(title, fontsize=10)
         axes.set_ylabel('похибка положення, м')
         axes.set_ylim(bottom=0)
     left.legend(loc='upper left')
@@ -226,60 +247,95 @@ def fig04(by):
 def fig05(by):
     room = next(r for r in by['room_dropout'] if r['seed'] == '1')
     warehouse = next(r for r in by['warehouse_dropout'] if r['seed'] == '1')
-    figure, panels = plt.subplots(2, 1, figsize=(9, 6))
-    for axes, row in zip(panels, (room, warehouse)):
+    figure, panels = plt.subplots(2, 1, figsize=(9, 6.6))
+    for axes, row, title in zip(panels, (room, warehouse), ('Кімната', 'Склад')):
         d = extract(row)
+        axes.set_title(title, fontsize=10)
         for est in ('base', 'corr'):
             t, err = position_error(d[est], d['gt'])
             axes.plot(t, err, color=COLOR[est], linewidth=0.9, label=LABEL[est])
         shade_outage(axes, float(row['drop_start']), float(row['drop_end']))
         axes.set_ylabel('похибка положення, м')
+        axes.set_xlabel('час, с')
     panels[0].set_ylim(bottom=0)
     panels[1].set_yscale('log')
-    panels[1].set_ylim(0.005, 30)
-    panels[1].set_xlabel('час, с')
-    panels[0].legend(loc='upper left')
+    panels[1].set_ylim(0.005, 30)  # далі: прості числа (0,01 ... 10) замість 10^n
+    panels[1].yaxis.set_major_formatter(FuncFormatter(lambda v, _: f'{v:g}'.replace('.', ',')))
+    handles, labels = panels[0].get_legend_handles_labels()  # легенда над панелями
+    figure.legend(handles, labels, ncol=3, loc='lower center', bbox_to_anchor=(0.5, 0.98),
+                  frameon=False)
+    figure.tight_layout()
     save(figure, 'fig05_dropout')
+
+
+def occupied_points(grid):
+    """Повернути координати зайнятих комірок карти."""
+    info = grid.info
+    cells = np.array(grid.data, dtype=np.int16).reshape(info.height, info.width)
+    rows, cols = np.nonzero(cells >= 65)
+    return (info.origin.position.x + (cols + 0.5) * info.resolution,
+            info.origin.position.y + (rows + 0.5) * info.resolution)
+
+
+def maps_before_and_end(bag, before_time):
+    """Прочитати карту до заданого часу, кінцеву карту й маршрут."""
+    before = last = None
+    xs, ys = [], []
+    typestore = get_typestore(Stores.ROS2_HUMBLE)
+    with AnyReader([bag], default_typestore=typestore) as reader:
+        connections = [c for c in reader.connections if c.topic in ('/map', '/ground_truth')]
+        for connection, _, raw in reader.messages(connections=connections):
+            msg = reader.deserialize(raw, connection.msgtype)
+            if connection.topic == '/map':
+                last = msg
+                if msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9 < before_time:
+                    before = msg
+            else:
+                xs.append(msg.pose.pose.position.x)
+                ys.append(msg.pose.pose.position.y)
+    return before, last, xs, ys
 
 
 def fig06(by):
     row = next(r for r in by['warehouse_dropout'] if r['seed'] == '1')
-    grid, xs, ys = read_bag(REPO / 'bags' / row['bag'], True)
-    info = grid.info
-    cells = np.array(grid.data, dtype=np.int16).reshape(info.height, info.width)
-    image = np.full(cells.shape, 0.80)
-    known = cells >= 0
-    image[known] = 1.0 - cells[known] / 100.0
-    x0, y0 = info.origin.position.x, info.origin.position.y
-    extent = [x0, x0 + info.width * info.resolution, y0, y0 + info.height * info.resolution]
+    before, end, xs, ys = maps_before_and_end(REPO / 'bags' / row['bag'],
+                                              float(row['drop_start']))
     figure, axes = plt.subplots(figsize=(9, 6.5))
-    axes.imshow(image, cmap='gray', vmin=0.0, vmax=1.0, origin='lower', extent=extent)
-    axes.plot(xs, ys, color=COLOR['gt'], linewidth=0.8, linestyle='--', label=LABEL['gt'])
+    axes.scatter(*occupied_points(end), s=0.4, color='#D9534F', marker='s', linewidths=0,
+                 label='карта, додана після втрати даних')  # червона знизу: лише нові стіни
+    axes.scatter(*occupied_points(before), s=0.4, color='black', marker='s', linewidths=0,
+                 label='карта до втрати даних')
+    axes.plot(xs, ys, color=COLOR['gt'], linewidth=0.8, linestyle='--', alpha=0.6,
+              label=LABEL['gt'])
+    axes.set_aspect('equal')
     axes.set_xlabel('x, м')
     axes.set_ylabel('y, м')
-    axes.grid(False)
-    axes.legend(loc='upper right')
+    handles, labels = axes.get_legend_handles_labels()
+    order = [1, 0, 2]   # спершу чорна (до втрати)
+    legend = axes.legend([handles[k] for k in order], [labels[k] for k in order], ncol=3,
+                         loc='upper center', bbox_to_anchor=(0.5, -0.11), frameon=False)
+    for handle in legend.legend_handles[:2]:
+        handle.set_sizes([30])
     save(figure, 'fig06_rotated_map')
 
 
 def fig07(by):
     figure, axes = plt.subplots(figsize=(9, 3.6))
     switched = [r for r in by['warehouse_recovery'] if r['switch_t']]
-    # All lines are the corrected estimate: shades of its colour, told apart by line style.
-    shades = plt.get_cmap('Oranges')(np.linspace(0.45, 0.95, len(switched)))
-    styles = ['-', '--', '-.', ':', '-']
+    shades = ['#E07B1F', '#2F6DB5', '#3A9A4B', '#8E44AD', '#555555']  # свій колір на запуск
     for k, row in enumerate(switched):
         d = extract(row)
         t, err = position_error(d['corr'], d['gt'])
         switch = float(row['switch_t'])
         after = t >= switch
-        axes.plot(t[after] - switch, err[after], linewidth=1.1, color=shades[k],
-                  linestyle=styles[k % len(styles)], label=f'сід {row["seed"]}')
-    axes.axhline(0.1, color=COLOR['gt'], linestyle=(0, (1, 2)), linewidth=1, label='0,1 м')
+        axes.plot(t[after] - switch, err[after], linewidth=1.1, color=shades[k % len(shades)],
+                  label=f'запуск {row["seed"]}')
+    axes.axhline(0.1, color=COLOR['gt'], linestyle=(0, (1, 2)), linewidth=1,
+                 label='поріг відновлення (0,1 м)')
     axes.set_xlabel('час після перемикання, с')
     axes.set_ylabel('похибка скоригованої оцінки, м')
     axes.set_ylim(bottom=0)
-    axes.legend(ncol=5, loc='upper right')
+    axes.legend(ncol=5, loc='lower center', bbox_to_anchor=(0.5, 1.0), frameon=False)
     save(figure, 'fig07_recovery')
 
 
@@ -296,18 +352,26 @@ def read_pgm_map(name):
 def fig08():
     figure, panels = plt.subplots(1, 2, figsize=(11, 4.4),
                                   gridspec_kw={'width_ratios': [1, 2.4]})
-    for axes, name in zip(panels, ('final_room_s1', 'final_wh_s1')):
+    for axes, name, title in zip(panels, ('final_room_s1', 'final_wh_s1'), ('Кімната', 'Склад')):
         image, extent = read_pgm_map(name)
         axes.imshow(image, cmap='gray', extent=extent)
-        axes.plot(0, 0, 'o', color=COLOR['corr'], markersize=4, label='старт')
+        axes.plot(0, 0, 'o', color=COLOR['corr'], markersize=4, label='точка старту')
+        axes.set_title(title, fontsize=10)
         axes.set_xlabel('x, м')
         axes.set_ylabel('y, м')
         axes.grid(False)
-    panels[0].legend(loc='upper right')
+    for colour, text in (('white', 'вільний простір'), ('black', 'перешкоди'),  # легенда сітки
+                         ('#cccccc', 'невідома область')):
+        panels[0].add_patch(plt.Rectangle((0, 0), 0, 0, facecolor=colour, edgecolor='#666666',
+                                          linewidth=0.6, label=text))
+    handles, labels = panels[0].get_legend_handles_labels()
+    figure.legend(handles, labels, ncol=4, loc='upper center', bbox_to_anchor=(0.5, -0.01),
+                  frameon=False)
     save(figure, 'fig08_maps')
 
 
 def fig09(rows):
+    """Побудувати рисунок 9: CPU і пам'ять процесів системи."""
     processes = ['ekf_filter_node', 'async_slam_toolbox_node', 'localization_slam_toolbox_node',
                  'sensor_monitor_node', 'map_manager_node']
     cpu, rss = defaultdict(list), defaultdict(list)
@@ -323,20 +387,26 @@ def fig09(rows):
             cpu[p].append(np.mean([v[0] for v in values]))
             rss[p].append(np.max([v[1] for v in values]))
     present = [p for p in processes if cpu[p]]
-    names = [p.replace('_node', '').replace('_slam_toolbox', '\nslam_toolbox') for p in present]
+    names = [PROCESS_LABEL[p] for p in present]
     core = np.array([np.mean(cpu[p]) for p in present])
-    figure, (a1, a2, a3) = plt.subplots(1, 3, figsize=(12, 3.8))
-    for axes, values, label in ((a1, core, 'ЦП, % одного ядра'),
-                                (a2, core / 8, 'ЦП, % восьми ядер'),
+    figure, (a1, a3) = plt.subplots(1, 2, figsize=(9, 3.6), sharey=True)
+    rows_y = np.arange(len(present))
+    for axes, values, label in ((a1, core, 'навантаження на процесор,\n% одного ядра'),
                                 (a3, np.array([np.mean(rss[p]) for p in present]),
-                                 "пам'ять (RSS), МіБ")):
-        axes.bar(range(len(present)), values, color=COLOR['base'], alpha=0.8)
-        axes.set_xticks(range(len(present)))
-        axes.set_xticklabels(names, rotation=35, ha='right', fontsize=8)
-        axes.set_ylabel(label)
+                                 "використання пам'яті (RSS), МіБ")):
+        axes.barh(rows_y, values, color=COLOR['base'], alpha=0.8)
+        axes.set_xlabel(label)
+        axes.set_xlim(0, values.max() * 1.25)
+        axes.grid(axis='y', visible=False)
         for k, v in enumerate(values):
-            axes.text(k, v, f'{v:.1f}'.replace('.', ','), ha='center', va='bottom', fontsize=8)
-    save(figure, 'fig09_resources', keep_x=True)
+            axes.text(v, k, ' ' + f'{v:.1f}'.replace('.', ','), ha='left', va='center',
+                      fontsize=8)
+    a1.set_yticks(rows_y)
+    a1.set_yticklabels(names)
+    a1.invert_yaxis()
+    for axes in (a1, a3):
+        axes.xaxis.set_major_formatter(FuncFormatter(decimal_comma))
+    save(figure, 'fig09_resources', keep_x=True, keep_y=True)
 
 
 def fig10(rows):
@@ -347,17 +417,18 @@ def fig10(rows):
     figure, axes = plt.subplots(figsize=(7, 3.6))
     bins = np.arange(-25, 26, 5)
     axes.hist(bias, bins=bins, color=COLOR['base'], alpha=0.75, edgecolor='white',
-              label=f'оцінки за сідами (n = {len(bias)})')
+              label='симуляція')
     x = np.linspace(-30, 30, 300)
     axes.plot(x, stats.norm.pdf(x, 0, 10) * len(bias) * 5, color=COLOR['corr'],
-              label='модель N(0; 10⁻⁴ рад/с)')
+              label='модель (σ = 10⁻⁴ рад/с)')
     axes.set_xlabel('зміщення гіроскопа, 10⁻⁵ рад/с')
-    axes.set_ylabel('кількість сідів')
+    axes.set_ylabel('кількість значень')
     axes.legend(loc='upper left')
     save(figure, 'fig10_gyro_bias')
 
 
 def fig11(by):
+    """Побудувати рисунок 11: ATE при 0.2 і 0.5 м/с."""
     slow = {r['seed']: r for r in by['room_loop']}
     fast = {r['seed']: r for r in by['room_loop_fast']}
     seeds = sorted(set(fast), key=int)
@@ -370,7 +441,8 @@ def fig11(by):
             pair = [float(slow[seed][f'{est}_ate_rmse']), float(fast[seed][f'{est}_ate_rmse'])]
             axes.plot(x, pair, color=COLOR[est], marker='o', markersize=4, linewidth=0.9,
                       alpha=0.85)
-        axes.plot([], [], color=COLOR[est], marker='o', label=LABEL[est])
+        axes.text(3 * k + 0.5, 0.97, capitalize(LABEL[est]), color=COLOR[est], ha='center',
+                  va='top', transform=axes.get_xaxis_transform(), fontsize=10)
     axes.set_xticks([0, 1, 3, 4, 6, 7])
     axes.set_xticklabels(['0,2 м/с', '0,5 м/с'] * 3)
     axes.set_yscale('log')
@@ -378,8 +450,10 @@ def fig11(by):
     axes.set_yticks(ticks)
     axes.set_yticklabels([decimal_comma(t, None) for t in ticks])
     axes.yaxis.set_minor_formatter(FuncFormatter(lambda *_: ''))
-    axes.set_ylabel('ATE (RMSE), м')
-    axes.legend(loc='upper right')
+    axes.set_ylabel('ATE, м')
+    axes.set_xlabel('швидкість руху')
+    axes.set_ylim(0.01, 2.5)
+    axes.set_xlim(-0.9, 7.9)
     save(figure, 'fig11_speed_ate', keep_x=True)
 
 

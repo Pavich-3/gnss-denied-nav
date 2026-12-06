@@ -1,14 +1,13 @@
 """
-Node census: writes the list of running ROS nodes every few seconds (evaluation tool).
+Перепис вузлів: кожні кілька секунд записує список запущених вузлів ROS (засіб оцінювання).
 
-Used to check node liveness (FR-14, NFR-8): during a run with a sensor
-dropout no node of the system may exit or restart. Every `period` seconds of
-sim time one line is appended to <output_file> (CSV):
-    sim_time, node_count, nodes (sorted, separated by ';')
-Comparing the first complete line with the last one before shutdown shows
-whether any node disappeared or appeared during the run.
+Перевіряє живучість вузлів (FR-14, NFR-8): під час втрати даних сенсора жоден
+вузол системи не повинен завершитися чи перезапуститися. Кожні `period` секунд
+симуляційного часу до <output_file> (CSV) дописується рядок:
+    sim_time, node_count, nodes (відсортовані, розділені ';')
+Порівняння першого і останнього рядків показує, чи зник або з'явився вузол.
 
-Started by record.launch.py; part of the evaluation tooling, not of the system.
+Запускається з record.launch.py; належить до засобів оцінювання, а не до системи.
 """
 
 import csv
@@ -20,7 +19,7 @@ from gnssd_tools.node_runner import run_node
 
 
 class NodeCensusNode(Node):
-    """Appends the current node list to a CSV file periodically."""
+    """Періодично дописує поточний список вузлів у CSV-файл."""
 
     def __init__(self):
         super().__init__('node_census_node')
@@ -33,7 +32,7 @@ class NodeCensusNode(Node):
     def write_census(self):
         if self.writer is None:
             if not os.path.isdir(os.path.dirname(self.output_file)):
-                return   # the bag folder (created by ros2 bag record) does not exist yet
+                return  # теки бега (її створює ros2 bag record) ще немає
             self.file = open(self.output_file, 'w', newline='')
             self.writer = csv.writer(self.file)
             self.writer.writerow(['sim_time', 'node_count', 'nodes'])

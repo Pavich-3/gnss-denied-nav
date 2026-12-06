@@ -1,4 +1,4 @@
-"""Style check: docstrings follow PEP 257."""
+"""Перевірка стилю: docstring-и відповідають PEP 257."""
 
 from ament_pep257.main import main
 import pytest

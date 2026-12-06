@@ -1,26 +1,20 @@
 """
-Nav2 goal sender: sends navigation goals one after another and records the outcome (STAND, NFR-9).
+Відправник цілей Nav2: надсилає цілі навігації одну за одною і записує результат (стенд).
 
-Plays the user of Nav2 in the NFR-9 demonstration (Nav2 is an external
-consumer of the localization system, not part of it). For every goal of the
-`goals` parameter (flat list x, y, yaw in the map frame) it
+Грає роль користувача Nav2 у демонстрації NFR-9 (Nav2 - зовнішній споживач
+системи). Для кожної цілі з параметра `goals` (x, y, yaw у кадрі map):
 
-  * sends a NavigateToPose action goal and waits for the result (or goal_timeout);
-  * records: result, time to goal (simulation time), path length driven
-    (integrated /ground_truth), the final TRUE position error to the goal
-    (ground truth vs goal), and the final error of the system's estimate
-    (TF map -> base_link vs ground truth);
-  * optionally takes one screenshot of the RViz window (xwininfo finds the
-    window whose title starts with `screenshot_window`, xwd captures it)
-    `screenshot_delay` s after the goal was accepted, when the global path
-    is shown.
+  * надсилає ціль NavigateToPose і чекає на результат (або goal_timeout);
+  * записує результат, час до цілі, довжину шляху, істинну похибку відносно
+    цілі і похибку оцінки системи (map -> base_link проти /ground_truth);
+  * за бажанням робить знімок вікна RViz (xwininfo + xwd) через
+    `screenshot_delay` с після прийняття цілі.
 
-At the end it writes `output_file` (YAML) and stops itself (SIGINT through
-node_runner), so the demo launch file can shut everything down.
+Наприкінці записує `output_file` (YAML) і зупиняє себе.
 
-Subscribes:   /ground_truth (nav_msgs/Odometry, stand only: evaluation)
-Uses:         TF map -> base_link (the system's corrected estimate)
-Action:       navigate_to_pose (nav2_msgs/NavigateToPose)
+Підписка:     /ground_truth (nav_msgs/Odometry, лише стенд: оцінювання)
+Використовує: TF map -> base_link (скоригована оцінка системи)
+Дія:          navigate_to_pose (nav2_msgs/NavigateToPose)
 """
 
 import math
@@ -50,7 +44,7 @@ RESULT_NAMES = {GoalStatus.STATUS_SUCCEEDED: 'SUCCEEDED', GoalStatus.STATUS_ABOR
 
 
 class Nav2GoalSenderNode(Node):
-    """Sends NavigateToPose goals in sequence and writes a result table."""
+    """Надсилає цілі NavigateToPose послідовно і записує таблицю результатів."""
 
     def __init__(self):
         super().__init__('nav2_goal_sender_node')
@@ -71,8 +65,8 @@ class Nav2GoalSenderNode(Node):
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
         self.lock = threading.Lock()
-        self.true_pose = None          # (x, y, yaw) of the latest /ground_truth
-        self.path_length = 0.0         # driven since the current goal was sent
+        self.true_pose = None  # (x, y, yaw) з останнього /ground_truth
+        self.path_length = 0.0  # пройдено від надсилання поточної цілі
         self.create_subscription(Odometry, '/ground_truth', self.on_ground_truth, 50,
                                  callback_group=group)
         threading.Thread(target=self.run, daemon=True).start()
@@ -95,7 +89,7 @@ class Nav2GoalSenderNode(Node):
             time.sleep(0.05)
 
     def wait(self, future, timeout):
-        """Wait (simulation time) until an rclpy future is done; False on timeout."""
+        """Чекати завершення future у симуляційному часі; False при тайм-ауті."""
         end = self.now_s() + timeout
         while not future.done():
             if self.now_s() > end:
@@ -104,26 +98,25 @@ class Nav2GoalSenderNode(Node):
         return True
 
     def estimate(self):
-        """Return the system's corrected pose (TF map -> base_link), or None."""
+        """Повернути скориговану позу системи (TF map -> base_link) або None."""
         try:
             tf = self.tf_buffer.lookup_transform('map', 'base_link', Time(),
                                                  timeout=Duration(seconds=1.0))
-        except Exception as error:   # noqa: B902 (any tf2 lookup error)
+        except Exception as error:  # noqa: B902 (будь-яка помилка пошуку tf2)
             self.get_logger().warning(f'map -> base_link not available: {error}')
             return None
         t = tf.transform
         return (t.translation.x, t.translation.y, yaw_from_quaternion(t.rotation))
 
     def screenshot(self, index):
+        """Зробити знімок вікна RViz; повернути шлях до файлу або None."""
         if not self.screenshot_prefix:
             return None
         path = f'{self.screenshot_prefix}_goal{index + 1}.xwd'
         os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
-        # Find the window by a substring of its title: RViz appends '*' to the title as soon
-        # as the scene changes, and `xwd -name` would need the exact title.
         tree = subprocess.run(['xwininfo', '-root', '-tree'], capture_output=True, text=True)
         ids = [line.split()[0] for line in tree.stdout.splitlines()
-               if f'"{self.screenshot_window}' in line]
+               if f'"{self.screenshot_window}' in line]  # підрядок: RViz додає '*'
         if not ids:
             self.get_logger().warning(f'screenshot: no window titled {self.screenshot_window}')
             return None
@@ -185,7 +178,7 @@ class Nav2GoalSenderNode(Node):
         self.get_logger().info('Waiting for the navigate_to_pose action server')
         while not self.client.wait_for_server(timeout_sec=1.0):
             pass
-        self.sleep_sim(self.start_delay)   # costmaps fill, map -> odom settles
+        self.sleep_sim(self.start_delay)  # costmaps заповнюються, map -> odom усталюється
         rows = []
         for index, goal in enumerate(self.goals):
             self.get_logger().info(f'Goal {index + 1}/{len(self.goals)}: {goal}')
@@ -196,7 +189,7 @@ class Nav2GoalSenderNode(Node):
             with open(self.output_file, 'w') as f:
                 yaml.safe_dump({'goals': rows}, f, sort_keys=False)
             self.get_logger().info(f'Results written to {self.output_file}')
-        os.kill(os.getpid(), signal.SIGINT)   # clean stop through node_runner
+        os.kill(os.getpid(), signal.SIGINT)  # чиста зупинка через node_runner
 
 
 def main():

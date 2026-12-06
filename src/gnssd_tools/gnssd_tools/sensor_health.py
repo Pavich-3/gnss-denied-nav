@@ -1,28 +1,22 @@
 """
-State machine that decides whether one sensor stream is alive (no ROS inside).
+Скінченний автомат, що вирішує, чи живий потік даних одного сенсора (без ROS).
 
-Used by sensor_monitor_node, one `SensorWatch` per sensor. Kept free of ROS
-so that it can be unit-tested with plain numbers (test/test_sensor_health.py).
+Використовує sensor_monitor_node, один `SensorWatch` на сенсор; без ROS, щоб
+його можна було перевіряти модульними тестами (test/test_sensor_health.py).
 
-States:
-    WAITING  no message has arrived yet since start (or since a clock reset)
-    OK       the last message is younger than the timeout
-    LOST     no message for longer than the timeout
+Стани:
+    WAITING  від старту (або скидання годинника) ще не було повідомлень
+    OK       останнє повідомлення молодше за тайм-аут
+    LOST     повідомлень немає довше за тайм-аут
 
-Transitions:
-    WAITING -> OK    first message
-    OK      -> LOST  check(now): now - last message > timeout
-    LOST    -> OK    a message arrives again
-    any     -> WAITING  the clock jumped backwards (simulation reset):
-                        all history is forgotten
+Переходи:
+    WAITING -> OK    перше повідомлення
+    OK      -> LOST  check(now): now - останнє повідомлення > timeout
+    LOST    -> OK    повідомлення знову надходить
+    будь-який -> WAITING  годинник стрибнув назад (скидання симуляції)
 
-Every transition is returned exactly once as a `Transition`, so the caller
-can log it once instead of repeating the same warning at every check.
-
-Times are plain floats in seconds (the node passes the steady clock).
-
-RealTimeFactorCheck (also here, also unit-tested) compares sim time with
-steady time from occasional /clock samples.
+Кожен перехід повертається один раз як `Transition`. Час - float у секундах
+(монотонний годинник). RealTimeFactorCheck порівнює час симуляції з монотонним.
 """
 
 from collections import deque
@@ -35,19 +29,21 @@ LOST = 'LOST'
 
 @dataclass
 class Transition:
-    """A change of state, reported once."""
+    """
+    Зміна стану, про яку повідомляють один раз.
+
+    duration: тривалість тиші (для LOST) або втрати даних (для OK).
+    """
 
     sensor: str
     old_state: str
     new_state: str
     time: float
-    # LOST: how long the sensor had been silent when the loss was detected.
-    # back to OK: how long the outage lasted (gap between the two messages).
-    duration: float = 0.0
+    duration: float = 0.0  # с, див. docstring класу
 
 
 class SensorWatch:
-    """Tracks the message arrivals of one sensor and its state."""
+    """Відстежує надходження повідомлень одного сенсора та його стан."""
 
     def __init__(self, name, timeout, expected_rate, rate_window=2.0):
         self.name = name
@@ -57,53 +53,45 @@ class SensorWatch:
 
         self.state = WAITING
         self.last_time = None
-        self.ok_since = None      # time of the last transition to OK
-        self.arrivals = deque()   # arrival times inside the rate window
+        self.ok_since = None      # час останнього переходу в OK
+        self.arrivals = deque()   # моменти надходження у вікні оцінки частоти
 
     def on_message(self, now):
-        """Register one message arriving at time `now`; return a Transition or None."""
-        # A backwards clock jump is normally reported by check(), which runs
-        # at 10 Hz; here the history is just reset and the message counts as
-        # the first one (WAITING -> OK).
-        self._reset_if_clock_went_back(now)
+        """Зареєструвати повідомлення; повернути Transition або None."""
+        self._reset_if_clock_went_back(now)  # перехід у WAITING тут не повідомляється
 
         previous_time = self.last_time
         self.last_time = now
         self.arrivals.append(now)
-        self._forget_old_arrivals(now)
+        self._forget_old_arrivals(now)  # вікно для оцінки частоти
 
         if self.state == WAITING:
-            return self._change(OK, now)
+            return self._change(OK, now)  # перше повідомлення: WAITING -> OK
         if self.state == LOST:
-            return self._change(OK, now, duration=now - previous_time)
-        return None
+            return self._change(OK, now, duration=now - previous_time)  # тривалість перерви
+        return None  # стан не змінився
 
     def check(self, now):
-        """Re-evaluate the state at time `now` (called periodically); return Transition/None."""
+        """Переоцінити стан у момент `now`; повернути Transition або None."""
         transition = self._reset_if_clock_went_back(now)
         if transition is not None:
             return transition
 
         self._forget_old_arrivals(now)
-        if self.state == OK and now - self.last_time > self.timeout:
-            return self._change(LOST, now, duration=now - self.last_time)
+        if self.state == OK and now - self.last_time > self.timeout:  # тиша довша за тайм-аут
+            return self._change(LOST, now, duration=now - self.last_time)  # OK -> LOST
         return None
 
     def age(self, now):
-        """Seconds since the last message, or None if there was none yet."""
+        """Секунди від останнього повідомлення або None, якщо його ще не було."""
         return None if self.last_time is None else now - self.last_time
 
     def rate_known(self, now):
-        """
-        Return True once the sensor has been OK for a full rate window.
-
-        Right after the start or after an outage the window holds only a few
-        messages and the measured rate is meaningless (e.g. 0 Hz).
-        """
+        """Перевірити, чи сенсор пробув в OK ціле вікно оцінки частоти."""
         return self.state == OK and now - self.ok_since >= self.rate_window
 
     def measured_rate(self):
-        """Message rate over the last `rate_window` seconds (Hz), or 0 if unknown."""
+        """Повернути частоту повідомлень за `rate_window` с (Гц) або 0."""
         if len(self.arrivals) < 2:
             return 0.0
         span = self.arrivals[-1] - self.arrivals[0]
@@ -114,7 +102,7 @@ class SensorWatch:
             self.arrivals.popleft()
 
     def _reset_if_clock_went_back(self, now):
-        """After a backwards clock jump the old times mean nothing: start again."""
+        """Почати історію заново, якщо годинник стрибнув назад."""
         if self.last_time is not None and now < self.last_time:
             self.last_time = None
             self.arrivals.clear()
@@ -131,11 +119,7 @@ class SensorWatch:
 
 
 class RealTimeFactorCheck:
-    """
-    Compares simulation time with steady time from one /clock sample every period.
-
-    Plain Python; the node feeds it (steady time, sim time) pairs.
-    """
+    """Порівнює час симуляції з монотонним часом за зразками /clock."""
 
     def __init__(self, tolerance):
         self.tolerance = tolerance
@@ -144,7 +128,7 @@ class RealTimeFactorCheck:
         self.deviating = False
 
     def add_sample(self, steady, sim):
-        """Store a sample; return 'deviation', 'back to normal' or None (state change only)."""
+        """Додати зразок; повернути 'deviation', 'back to normal' або None."""
         change = None
         if self.previous is not None:
             steady_elapsed = steady - self.previous[0]

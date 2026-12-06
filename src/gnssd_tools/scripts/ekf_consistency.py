@@ -1,21 +1,16 @@
 #!/usr/bin/env python3
 """
-Check whether the base layer's covariance matches its real errors.
+Перевірити, чи відповідає коваріація базового шару його реальним похибкам.
 
-For every /odometry/filtered message of a bag, the true error against
-/ground_truth (nearest stamp, NO alignment - both start at the world origin)
-is compared with the EKF's own pose covariance:
-  * position: squared Mahalanobis distance d2 = e^T * Sigma_xy^-1 * e;
-      inside the 2-sigma ellipse    d2 < 4.00  (expected 86.5 % if consistent, 2D)
-      inside the 95 % ellipse       d2 < 5.99  (expected 95 %)
-  * heading: |yaw error| < 2 * sigma_yaw       (expected 95.4 %)
-It also prints sigma_xy (sqrt of the largest eigenvalue of Sigma_xy) and
-sigma_yaw at the end of the run next to the real errors at that moment.
+Для кожного повідомлення /odometry/filtered похибка відносно /ground_truth
+(найближча мітка, без вирівнювання) порівнюється з коваріацією пози EKF:
+  * положення: d2 = e^T * Sigma_xy^-1 * e; для узгодженого фільтра d2 < 4.00
+    приблизно у 86.5 % і d2 < 5.99 у 95 % випадків;
+  * курс: |похибка yaw| < 2 * sigma_yaw приблизно у 95.4 % випадків.
+Також виводяться sigma_xy, sigma_yaw і реальні похибки наприкінці запуску.
+Значно менші частки - фільтр надто впевнений, значно більші - песимістичний.
 
-A consistent filter shows roughly the expected fractions. Much lower =
-over-confident (covariance too small), much higher = pessimistic.
-
-Run with the Python of evo's venv (reads the bag through rosbags, no ROS):
+Запуск інтерпретатором Python з venv evo (bag читається через rosbags, без ROS):
   ~/.venvs/evo/bin/python src/gnssd_tools/scripts/ekf_consistency.py <bag> [<bag> ...]
 """
 
@@ -27,8 +22,8 @@ import numpy as np
 from rosbags.highlevel import AnyReader
 from rosbags.typesys import get_typestore, Stores
 
-MAX_TIME_DIFFERENCE = 0.02   # s, estimate and ground truth must be this close
-SKIP_START = 1.0             # s, ignore the first second (covariance still ~1e-9)
+MAX_TIME_DIFFERENCE = 0.02   # с, макс. різниця міток оцінки й еталону
+SKIP_START = 1.0             # с, першу секунду пропускаємо (коваріація ще ~1e-9)
 
 
 def yaw_from_quaternion(q):
@@ -36,11 +31,7 @@ def yaw_from_quaternion(q):
 
 
 def read(bag):
-    """
-    Return the rows of the estimate and of the ground truth.
-
-    Row: t, x, y, yaw; estimate rows also cov_xx, cov_xy, cov_yy, cov_yaw.
-    """
+    """Прочитати оцінку з коваріаціями та еталонну траєкторію."""
     estimate, truth = [], []
     with AnyReader([Path(bag)], default_typestore=get_typestore(Stores.ROS2_HUMBLE)) as reader:
         connections = [c for c in reader.connections
@@ -51,7 +42,7 @@ def read(bag):
             pose = msg.pose.pose
             row = [t, pose.position.x, pose.position.y, yaw_from_quaternion(pose.orientation)]
             if connection.topic == '/odometry/filtered':
-                c = msg.pose.covariance          # 6x6 row-major: x y z roll pitch yaw
+                c = msg.pose.covariance          # 6x6 по рядках: x y z roll pitch yaw
                 estimate.append(row + [c[0], c[1], c[7], c[35]])
             else:
                 truth.append(row)

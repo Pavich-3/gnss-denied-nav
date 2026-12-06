@@ -1,10 +1,10 @@
 """
-Correction layer in LOCALIZATION mode on a saved map: slam_toolbox localization_slam_toolbox_node.
+Коригувальний шар у режимі локалізації на збереженій карті: localization_slam_toolbox_node.
 
-Started (and stopped) by map_manager_node as a child process with
-  map_file:=<maps folder>/<name>   (without extension; .posegraph/.data are read)
-  x:= y:= yaw:=                    initial pose of the robot in the map frame
-Config: config/slam_toolbox_localization.yaml.
+Запускається (і зупиняється) вузлом керування картою (map_manager_node) як дочірній процес з
+  map_file:=<тека карт>/<name>     (без розширення; читаються .posegraph/.data)
+  x:= y:= yaw:=                    початкова поза робота у фреймі map
+Конфіг: config/slam_toolbox_localization.yaml.
 """
 
 import os

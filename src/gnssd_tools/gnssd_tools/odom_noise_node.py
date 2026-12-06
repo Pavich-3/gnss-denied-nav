@@ -1,25 +1,18 @@
 """
-Odometry noise node: makes perfect simulator odometry look like real wheel odometry.
+Вузол шуму одометрії: робить ідеальну одометрію симулятора схожою на справжню колісну одометрію.
 
-The DiffDrive plugin in Gazebo reports the robot's motion without any error
-(/odom_raw). Real wheel odometry is never that good:
+/odom_raw з Gazebo не має похибки. Вузол додає до швидкостей похибки справжньої
+колісної одометрії:
 
-* systematic error: the real wheel radius and track width differ slightly
-  from the nominal values, so every measured velocity is off by a constant
-  factor;
-* random error: encoder quantisation, wheel slip, vibrations.
+* систематичну: радіус колеса і колія відрізняються від номінальних (сталий множник);
+* випадкову: квантування енкодера, проковзування, вібрації.
 
-This node adds both kinds of error to the VELOCITIES and then integrates the
-corrupted velocities into a pose, the same way the robot's own dead
-reckoning would. The pose in /odom therefore drifts away from the truth more
-and more over time. That drift is what the EKF and SLAM layers must deal with.
+Потім швидкості інтегруються в позу, тому поза в /odom з часом дрейфує. Вузол
+належить до стенда: на справжньому роботі /odom надходить від енкодерів.
 
-The node belongs to the simulation stand, not to the navigation system: on
-the real robot it is not started, and /odom comes straight from the encoders.
-
-Subscribes:  /odom_raw  (nav_msgs/Odometry)
-Publishes:   /odom      (nav_msgs/Odometry, frame odom, child base_link)
-TF:          none (odom -> base_link belongs to the EKF)
+Підписка:    /odom_raw  (nav_msgs/Odometry)
+Публікація:  /odom      (nav_msgs/Odometry, кадр odom, дочірній base_link)
+TF:          немає (odom -> base_link належить EKF)
 """
 
 import math
@@ -33,13 +26,11 @@ from rclpy.time import Time
 from gnssd_tools.geometry import normalize_angle, yaw_from_quaternion
 from gnssd_tools.node_runner import run_node
 
-# Variance written for the axes a differential-drive robot cannot move along
-# (sideways, vertical, roll, pitch). Tiny = "we are sure this is zero".
-UNUSED_AXIS_VARIANCE = 1e-9
+UNUSED_AXIS_VARIANCE = 1e-9  # осі, вздовж яких диф. робот не рухається: «точно нуль»
 
 
 def diagonal_covariance(variances):
-    """Build a row-major 6x6 covariance matrix with the given diagonal."""
+    """Побудувати матрицю коваріацій 6x6 (по рядках) із заданою діагоналлю."""
     matrix = [0.0] * 36
     for i, variance in enumerate(variances):
         matrix[i * 6 + i] = variance
@@ -47,7 +38,7 @@ def diagonal_covariance(variances):
 
 
 class OdomNoiseNode(Node):
-    """Corrupts /odom_raw velocities and integrates them into /odom."""
+    """Спотворює швидкості з /odom_raw та інтегрує їх у /odom."""
 
     def __init__(self):
         super().__init__('odom_noise_node')
@@ -64,28 +55,21 @@ class OdomNoiseNode(Node):
             'standstill_angular_speed', 0.001).value
         seed = self.declare_parameter('seed', 42).value
 
-        # A private generator with a fixed seed makes every run repeatable.
-        self.rng = random.Random(seed)
+        self.rng = random.Random(seed)  # власний генератор, фіксований seed: запуск відтворюваний
 
-        if random_scale:
-            # The parameter values are the limits; the actual errors are drawn once.
+        if random_scale:  # параметри - межі; фактичні похибки вибираються один раз
             linear_scale_error = self.rng.uniform(-linear_scale_error, linear_scale_error)
             angular_scale_error = self.rng.uniform(-angular_scale_error, angular_scale_error)
         self.linear_scale_error = linear_scale_error
         self.angular_scale_error = angular_scale_error
 
-        # The values actually used are exposed as read-only parameters, so
-        # that run_info_writer_node can store them next to the recorded bag.
-        # With the noise disabled nothing is applied, so they are reported as 0.
-        read_only = ParameterDescriptor(read_only=True)
+        read_only = ParameterDescriptor(read_only=True)  # для run_info_writer_node
         self.declare_parameter('applied_linear_scale_error',
                                linear_scale_error if self.enabled else 0.0, read_only)
         self.declare_parameter('applied_angular_scale_error',
                                angular_scale_error if self.enabled else 0.0, read_only)
 
-        # Dead-reckoning state. It is initialised from the first /odom_raw
-        # message so that /odom and /odom_raw start at the same pose.
-        self.x = 0.0
+        self.x = 0.0  # стан числення шляху; задається з першого /odom_raw
         self.y = 0.0
         self.yaw = 0.0
         self.last_stamp = None
@@ -103,12 +87,10 @@ class OdomNoiseNode(Node):
             self.get_logger().info('Odometry noise OFF: velocities pass through unchanged')
 
     def on_raw_odometry(self, raw):
-        """Handle one /odom_raw message: corrupt, integrate, publish."""
+        """Спотворити, проінтегрувати й опублікувати одне повідомлення /odom_raw."""
         stamp = Time.from_msg(raw.header.stamp)
 
-        if self.last_stamp is None or stamp < self.last_stamp:
-            # First message, or simulation time jumped back (world reset):
-            # start dead reckoning again from the simulator's pose.
+        if self.last_stamp is None or stamp < self.last_stamp:  # початок або скидання світу
             self.reset_pose(raw)
             self.last_stamp = stamp
             return
@@ -118,39 +100,38 @@ class OdomNoiseNode(Node):
 
         true_linear = raw.twist.twist.linear.x
         true_angular = raw.twist.twist.angular.z
-        linear, angular = self.measured_velocities(true_linear, true_angular)
+        linear, angular = self.measured_velocities(true_linear, true_angular)  # зі спотворенням
 
-        # Unicycle model, simple Euler step.
-        self.x += linear * math.cos(self.yaw) * dt
+        self.x += linear * math.cos(self.yaw) * dt  # модель уніцикла, крок Ейлера
         self.y += linear * math.sin(self.yaw) * dt
         self.yaw = normalize_angle(self.yaw + angular * dt)
 
         self.publish(raw.header.stamp, linear, angular)
 
     def reset_pose(self, raw):
-        """Copy the pose from a raw odometry message into the dead-reckoning state."""
+        """Скопіювати позу з /odom_raw у стан числення шляху."""
         self.x = raw.pose.pose.position.x
         self.y = raw.pose.pose.position.y
         self.yaw = yaw_from_quaternion(raw.pose.pose.orientation)
 
     def measured_velocities(self, true_linear, true_angular):
-        """Return (v, w) as a real wheel odometry would measure them."""
+        """Повернути спотворені швидкості колісної одометрії (v, w)."""
         if not self.enabled:
             return true_linear, true_angular
 
-        linear = true_linear * (1.0 + self.linear_scale_error)
+        linear = true_linear * (1.0 + self.linear_scale_error)  # похибка масштабу
         angular = true_angular * (1.0 + self.angular_scale_error)
 
         robot_is_moving = (abs(true_linear) > self.standstill_linear_speed or
                            abs(true_angular) > self.standstill_angular_speed)
-        if robot_is_moving:
-            linear += self.rng.gauss(0.0, self.linear_noise_stddev)
+        if robot_is_moving:  # у спокої шуму немає: стоячий робот не дрейфує
+            linear += self.rng.gauss(0.0, self.linear_noise_stddev)  # випадковий шум
             angular += self.rng.gauss(0.0, self.angular_noise_stddev)
 
         return linear, angular
 
     def publish(self, stamp, linear, angular):
-        """Publish the current dead-reckoning pose and the measured velocities."""
+        """Опублікувати позу числення шляху і виміряні швидкості."""
         msg = Odometry()
         msg.header.stamp = stamp
         msg.header.frame_id = 'odom'
@@ -164,15 +145,12 @@ class OdomNoiseNode(Node):
         msg.twist.twist.linear.x = linear
         msg.twist.twist.angular.z = angular
 
-        # Diagonal covariances taken directly from the noise parameters.
-        # The EKF will fuse only the twist part of /odom; the pose covariance
-        # is filled the same way just so the message is complete.
         linear_variance = max(self.linear_noise_stddev ** 2, UNUSED_AXIS_VARIANCE)
         angular_variance = max(self.angular_noise_stddev ** 2, UNUSED_AXIS_VARIANCE)
         small = UNUSED_AXIS_VARIANCE
         msg.twist.covariance = diagonal_covariance(
             [linear_variance, small, small, small, small, angular_variance])
-        msg.pose.covariance = diagonal_covariance(
+        msg.pose.covariance = diagonal_covariance(  # EKF бере лише twist; поза для повноти
             [linear_variance, linear_variance, small, small, small, angular_variance])
 
         self.publisher.publish(msg)

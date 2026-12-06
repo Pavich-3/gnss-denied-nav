@@ -1,28 +1,19 @@
 """
-IMU covariance node: adds the sensor's accuracy to the simulated IMU messages.
+Вузол коваріацій IMU: додає точність сенсора до симульованих повідомлень IMU.
 
-Gazebo publishes IMU messages with all covariances set to zero. For the EKF
-a zero variance means "this sensor is perfect": robot_localization replaces
-it with 1e-9, and the gyro would then completely override the wheel
-odometry instead of being fused with it.
+Gazebo публікує IMU з нульовими коваріаціями, і для EKF гіроскоп тоді
+повністю переважив би колісну одометрію. Вузол заповнює коваріації, як це
+робить справжній драйвер IMU, тому належить до стенда, а не до системи:
 
-A real IMU driver fills the covariances from the datasheet. This node does
-the same for the simulator, so it is part of the simulation stand (like
-odom_noise_node), not of the navigation system:
+* angular_velocity_covariance    діагональ = sigma^2 гіроскопа
+* linear_acceleration_covariance діагональ = sigma^2 акселерометра
+* orientation_covariance[0] = -1 (REP 145: орієнтація не надається)
 
-* angular_velocity_covariance    diagonal = gyro sigma^2
-* linear_acceleration_covariance diagonal = accelerometer sigma^2
-* orientation_covariance[0] = -1 (REP 145: "orientation not provided";
-  the simulated IMU has no magnetometer and its orientation is not fused)
+Решта повідомлення не змінюється. Значення sigma - параметри білого шуму
+моделі IMU з robot_params.xacro (передає sim.launch.py).
 
-Everything else in the message is passed through unchanged. The sigmas are
-the white-noise values of the Gazebo IMU model; sim.launch.py reads them
-from robot_params.xacro, so the numbers exist in one place only. The
-per-run bias is not part of the covariance (it is a slowly varying offset,
-not white noise).
-
-Subscribes:  /imu_raw (sensor_msgs/Imu, straight from Gazebo)
-Publishes:   /imu     (sensor_msgs/Imu, with covariances)
+Підписка:    /imu_raw (sensor_msgs/Imu, безпосередньо з Gazebo)
+Публікація:  /imu     (sensor_msgs/Imu, з коваріаціями)
 """
 
 from rcl_interfaces.msg import ParameterDescriptor
@@ -33,14 +24,14 @@ from gnssd_tools.node_runner import run_node
 
 
 def diagonal_3x3(variance):
-    """Row-major 3x3 matrix with `variance` on the diagonal."""
+    """Повернути матрицю 3x3 (по рядках) зі значенням `variance` на діагоналі."""
     return [variance, 0.0, 0.0,
             0.0, variance, 0.0,
             0.0, 0.0, variance]
 
 
 class ImuCovarianceNode(Node):
-    """Republishes /imu_raw as /imu with covariances filled in."""
+    """Перепубліковує /imu_raw як /imu із заповненими коваріаціями."""
 
     def __init__(self):
         super().__init__('imu_covariance_node')
@@ -60,16 +51,10 @@ class ImuCovarianceNode(Node):
             f'(variance {accel_stddev ** 2:.3e}), orientation not provided')
 
     def required_parameter(self, name):
-        """
-        Declare a float parameter that has no default value.
-
-        There is deliberately no default: the sigmas must come from
-        robot_params.xacro (passed in by sim.launch.py), never from a second
-        copy of the numbers in this file.
-        """
+        """Оголосити обов'язковий параметр типу float."""
         value = self.declare_parameter(
             name, None, ParameterDescriptor(dynamic_typing=True)).value
-        if value is None:
+        if value is None:  # навмисно без default: sigma лише з robot_params.xacro
             raise ValueError(f'Parameter {name} is not set; sim.launch.py passes it '
                              'from robot_params.xacro')
         return float(value)

@@ -1,73 +1,41 @@
 """
-Sensor monitor: tells the operator when a sensor stream is lost (part of the SYSTEM).
+Вузол контролю даних: повідомляє оператора про втрату потоку даних сенсора (частина системи).
 
-As described in the thesis (chapter 2): the node subscribes to the wheel
-odometry, IMU and lidar topics, records the arrival time of the last message
-of each, and if the silence exceeds that sensor's timeout, reports the loss
-of the source to the operator. It only OBSERVES the streams - it is not
-between the sensors and the other nodes - so if it fails, the rest of the
-system keeps working. Timeouts are parameters (config/sensor_monitor.yaml).
+Вузол стежить за топіками колісної одометрії, IMU та лідара, запам'ятовує час
+надходження останнього повідомлення кожного з них і, якщо тиша перевищує
+тайм-аут сенсора (config/sensor_monitor.yaml), повідомляє оператора про
+втрату джерела. Він лише спостерігає і не стоїть між сенсорами й іншими
+вузлами, тож у разі його збою решта системи працює далі.
 
-How it works:
-  * one subscription per sensor; the callback stores the arrival time in a
-    SensorWatch (gnssd_tools/sensor_health.py, plain Python, unit-tested);
-  * a 10 Hz timer re-checks every sensor; state changes (OK -> LOST,
-    LOST -> OK) are logged exactly once: WARN with the measured silence,
-    INFO with the outage duration;
-  * the report to the operator is a diagnostic_msgs/DiagnosticArray on
-    /diagnostics, one DiagnosticStatus per sensor.
+Як працює:
+  * одна сира підписка на сенсор (без десеріалізації, потрібен лише час
+    надходження), QoS sensor data; час записується в SensorWatch
+    (sensor_health.py);
+  * таймер 10 Гц перевіряє кожен сенсор; переходи OK -> LOST і LOST -> OK
+    записуються в журнал один раз (WARN / INFO з тривалістю);
+  * звіт - diagnostic_msgs/DiagnosticArray на /diagnostics, один статус на
+    сенсор (стандартний канал, видно в rqt_robot_monitor).
 
-Clock: the STEADY (monotonic system) clock, not the simulation clock.
-  * On the robot the monitor would use the system clock anyway: a sensor
-    that has been silent for 0.5 s of real time is lost, whatever any
-    other clock says.
-  * In simulation the real-time factor is ~1 (measured 0.993-1.001), so a
-    timeout in wall time equals the same timeout in sim time.
-  * With use_sim_time an rclpy node handles every /clock message (1 kHz from
-    Gazebo), which costs ~43 % of a CPU core - a simulation artifact that
-    would distort the resource measurements (NFR-6).
-  So the node runs with use_sim_time false. To make sure the equivalence of
-  wall and sim time holds, it samples ONE /clock message every 10 s
-  (subscribe, take one message, unsubscribe) and logs a WARN if the
-  real-time factor deviates from 1 by more than `rtf_tolerance`.
+Годинник: монотонний системний, як на справжньому роботі; вузол працює з
+use_sim_time false. Щоб перевірити, що час симуляції йде з реальною швидкістю,
+він бере одне повідомлення /clock кожні rtf_check_period секунд і пише WARN,
+якщо коефіцієнт реального часу відхиляється від 1 більше ніж на `rtf_tolerance`.
 
-Correction consistency: the node also watches the correction
-layer. Every new map -> odom update from /tf goes through
-CorrectionConsistencyCheck (gnssd_tools/correction_consistency.py, plain
-Python, unit-tested): a heading change of map -> odom larger than the drift
-the base layer can have (floor + k * gyro bias * dt) marks the corrected
-estimate INVALID (latched until the operator calls ~/reset_correction_check).
-The state is published on /correction_valid (std_msgs/Bool, transient local)
-for consumers that can fall back to the base layer, and as the status
-"sensor_monitor: correction consistency" on /diagnostics. The node still only
-observes: it never changes map -> odom or any other estimate.
+Перевірка узгодженості корекції: кожне нове map -> odom з /tf проходить через
+CorrectionConsistencyCheck (correction_consistency.py). Зміна курсу, більша за
+можливий дрейф базового шару, позначає корекцію як INVALID (фіксується до
+виклику ~/reset_correction_check). Стан публікується на /correction_valid і як
+статус "sensor_monitor: correction consistency" на /diagnostics; у стані
+INVALID туди додається map -> odom останнього дійсного оновлення
+(last_valid_map_to_odom_x/_y/_yaw) для відновлення в map_manager_node.
+Вузол ніколи не змінює map -> odom чи іншу оцінку.
 
-Why /diagnostics: it is the standard ROS channel for health reports. The
-operator can watch it with existing tools (rqt_robot_monitor,
-`ros2 topic echo /diagnostics`), and diagnostic_aggregator / logging tools
-already understand it, so no custom message or GUI is needed.
-
-Subscriptions use the sensor-data QoS profile (best effort): it is compatible
-with the reliable publishers of the stand and never slows them down.
-
-CPU: the sensor topics are subscribed RAW (serialized bytes, not
-deserialized): only the arrival time of a message matters, and deserializing
-100 Hz IMU, 50 Hz odometry and 10 Hz scans in Python was most of the node's
-cost. /odometry/filtered is no longer subscribed: it was used only for the
-informational "position shift" of a correction, the check needs the heading
-of map -> odom alone.
-
-When the check becomes INVALID, the map -> odom of the last valid update is
-added to the diagnostic status (last_valid_map_to_odom_x/_y/_yaw):
-map_manager_node uses it as the reference for a recovery with use_base_pose,
-so it does not need its own /tf history.
-
-Subscribes:  the topics in config/sensor_monitor.yaml (/odom, /imu, /scan), raw;
-             /tf (map -> odom) for the consistency check;
-             /clock for one message every rtf_check_period seconds
-Publishes:   /diagnostics (diagnostic_msgs/DiagnosticArray)
-             /correction_valid (std_msgs/Bool, transient local)
-Services:    ~/reset_correction_check (std_srvs/Trigger), operator reset
+Підписки:  топіки з config/sensor_monitor.yaml (/odom, /imu, /scan), сирі;
+           /tf (map -> odom) для перевірки узгодженості;
+           /clock - одне повідомлення кожні rtf_check_period секунд
+Публікує:  /diagnostics (diagnostic_msgs/DiagnosticArray)
+           /correction_valid (std_msgs/Bool, transient local)
+Сервіси:   ~/reset_correction_check (std_srvs/Trigger), скидання оператором
 """
 
 import math
@@ -90,7 +58,6 @@ from gnssd_tools.sensor_health import LOST, OK, RealTimeFactorCheck, SensorWatch
 
 MESSAGE_TYPES = {'odometry': Odometry, 'imu': Imu, 'scan': LaserScan}
 
-# Diagnostic level for each state of a sensor.
 LEVELS = {WAITING: DiagnosticStatus.STALE, OK: DiagnosticStatus.OK, LOST: DiagnosticStatus.ERROR}
 
 
@@ -99,12 +66,12 @@ def yaw_from_quaternion(q):
 
 
 def steady_now():
-    """Seconds on the monotonic system clock (never jumps, unaffected by /clock)."""
+    """Повернути секунди за монотонним системним годинником."""
     return time.monotonic()
 
 
 class SensorMonitorNode(Node):
-    """Watches the sensor topics and reports their state on /diagnostics."""
+    """Стежить за топіками сенсорів і повідомляє їхній стан на /diagnostics."""
 
     def __init__(self):
         super().__init__('sensor_monitor_node')
@@ -113,7 +80,6 @@ class SensorMonitorNode(Node):
         check_rate = self.declare_parameter('check_rate', 10.0).value
         report_rate = self.declare_parameter('report_rate', 1.0).value
         rate_window = self.declare_parameter('rate_window', 2.0).value
-        # Below this fraction of the expected rate an OK sensor is reported as WARN.
         self.low_rate_fraction = self.declare_parameter('low_rate_fraction', 0.5).value
         rtf_check_period = self.declare_parameter('rtf_check_period', 10.0).value
         self.rtf_check = RealTimeFactorCheck(self.declare_parameter('rtf_tolerance', 0.05).value)
@@ -131,10 +97,9 @@ class SensorMonitorNode(Node):
 
             self.watches[name] = SensorWatch(name, timeout, expected_rate, rate_window)
             self.topics[name] = topic
-            # raw=True: the callback gets the serialized bytes, nothing is deserialized.
             self.create_subscription(MESSAGE_TYPES[message_type], topic,
                                      self.make_callback(name), qos_profile_sensor_data,
-                                     raw=True)
+                                     raw=True)  # callback отримує байти, без десеріалізації
             self.get_logger().info(f'Watching {name} on {topic}: timeout {timeout} s, '
                                    f'expected {expected_rate} Hz (steady clock)')
 
@@ -148,8 +113,6 @@ class SensorMonitorNode(Node):
         self.create_timer(rtf_check_period, self.sample_sim_clock, clock=steady_clock)
         self.clock_subscription = None
 
-    # ---- correction consistency -------------------------------------------
-
     def setup_correction_check(self):
         drift_sigma = self.declare_parameter('correction_check.drift_sigma', 0.0).value
         if drift_sigma <= 0.0:
@@ -160,13 +123,11 @@ class SensorMonitorNode(Node):
             floor_deg=self.declare_parameter('correction_check.floor_deg', 3.0).value,
             drift_sigma=drift_sigma,
             window=self.declare_parameter('correction_check.window', 1.0).value)
-        # An alarm within this time after the lidar came back is reported as
-        # "preceded by a lidar outage" (the check itself does not use it).
         self.outage_memory = self.declare_parameter('correction_check.outage_memory', 30.0).value
-        self.last_scan_outage_end = None      # steady time of the last scan LOST -> OK
+        self.last_scan_outage_end = None      # монотонний час останнього LOST -> OK скана
 
-        self.map_to_odom = None               # (x, y, yaw) of the last update
-        self.last_valid_map_to_odom = None    # the last update before the alarm (for recovery)
+        self.map_to_odom = None               # (x, y, yaw) останнього оновлення
+        self.last_valid_map_to_odom = None    # останнє оновлення до тривоги (для відновлення)
         self.last_heading_change = 0.0
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -181,6 +142,7 @@ class SensorMonitorNode(Node):
                 self.on_map_to_odom(transform)
 
     def on_map_to_odom(self, transform):
+        """Передати оновлення map -> odom у перевірку узгодженості."""
         stamp = transform.header.stamp.sec + transform.header.stamp.nanosec * 1e-9
         x, y = transform.transform.translation.x, transform.transform.translation.y
         yaw = yaw_from_quaternion(transform.transform.rotation)
@@ -193,14 +155,8 @@ class SensorMonitorNode(Node):
         self.map_to_odom = (x, y, yaw)
 
         alarm = self.correction_check.add_update(stamp, yaw)
-        # Remember this map -> odom as "last valid" only if the check really
-        # ACCEPTED it (it is then its newest accepted state). add_update() also
-        # returns None for an update it ignores: slam_toolbox can re-send a NEW
-        # value under an already seen stamp - after an outage the wrong
-        # 39 deg correction came with the stamp of the update before it, was
-        # skipped as a re-send and caught 0.1 s later (next stamp).
         accepted = self.correction_check.accepted
-        if alarm is None and accepted and accepted[-1] == (stamp, yaw):
+        if alarm is None and accepted and accepted[-1] == (stamp, yaw):  # None і для повтору мітки
             self.last_valid_map_to_odom = (x, y, yaw)
         if alarm is not None:
             after_outage = (self.last_scan_outage_end is not None and
@@ -258,7 +214,7 @@ class SensorMonitorNode(Node):
         return status
 
     def make_callback(self, name):
-        """Return a subscription callback that registers a message of sensor `name`."""
+        """Повернути callback підписки, що реєструє повідомлення сенсора `name`."""
         def callback(_msg):
             self.report(self.watches[name].on_message(steady_now()))
         return callback
@@ -268,16 +224,14 @@ class SensorMonitorNode(Node):
         for watch in self.watches.values():
             self.report(watch.check(now))
 
-    # ---- real-time factor: one /clock message every rtf_check_period -------
-
     def sample_sim_clock(self):
+        """Взяти одне повідомлення /clock для оцінки RTF."""
         if self.clock_subscription is None:
             self.clock_subscription = self.create_subscription(
                 ClockMessage, '/clock', self.on_clock_sample, 1)
 
     def on_clock_sample(self, msg):
-        # Unsubscribe right away: only this one message is needed.
-        self.destroy_subscription(self.clock_subscription)
+        self.destroy_subscription(self.clock_subscription)  # потрібне лише це одне повідомлення
         self.clock_subscription = None
         sim = msg.clock.sec + msg.clock.nanosec * 1e-9
         change = self.rtf_check.add_sample(steady_now(), sim)
@@ -288,10 +242,8 @@ class SensorMonitorNode(Node):
         elif change == 'back to normal':
             self.get_logger().info(f'Real-time factor back to {self.rtf_check.rtf:.3f}')
 
-    # ---- reporting ----------------------------------------------------------
-
     def report(self, transition):
-        """Log a state change once; publish the diagnostics immediately."""
+        """Записати зміну стану в журнал і одразу опублікувати діагностику."""
         if transition is None:
             return
         name = transition.sensor
@@ -313,12 +265,12 @@ class SensorMonitorNode(Node):
     def publish_diagnostics(self):
         now = steady_now()
         array = DiagnosticArray()
-        array.header.stamp = self.get_clock().now().to_msg()   # system time
+        array.header.stamp = self.get_clock().now().to_msg()   # системний час
         for name, watch in self.watches.items():
             status = DiagnosticStatus()
             status.name = f'sensor_monitor: {name}'
             status.hardware_id = self.topics[name]
-            status.level = LEVELS[watch.state]
+            status.level = LEVELS[watch.state]  # діагностичний рівень за станом сенсора
             rate = watch.measured_rate()
             age = watch.age(now)
 
@@ -327,7 +279,7 @@ class SensorMonitorNode(Node):
             elif watch.state == LOST:
                 status.message = f'LOST: no message for {age:.2f} s'
             elif watch.rate_known(now) and rate < self.low_rate_fraction * watch.expected_rate:
-                status.level = DiagnosticStatus.WARN
+                status.level = DiagnosticStatus.WARN  # частота < low_rate_fraction очікуваної
                 status.message = f'rate low: {rate:.1f} Hz of {watch.expected_rate:.1f} Hz'
             else:
                 status.message = 'OK'

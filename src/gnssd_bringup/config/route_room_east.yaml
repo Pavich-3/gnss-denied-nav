@@ -1,11 +1,6 @@
-# route_driver_node parameters for world:=room with a NON-ORIGIN start (FR-13 test):
-# the same closed loop as route_room.yaml, but starting at (7.0, 2.0) on the east
-# side, heading north (spawn_x:=7.0 spawn_y:=2.0 spawn_yaw:=1.5708).
-# Waypoints are route_room.yaml's, rotated so that the loop starts here.
-
-route_driver_node:
-  ros__parameters:
-    waypoints: [7.0, 2.0,
+route_driver_node:  # водій маршруту, world:=room, старт НЕ в початку координат (FR-13)
+  ros__parameters:  # цикл як у route_room.yaml, але старт (7.0, 2.0) на сході, курс на північ
+    waypoints: [7.0, 2.0,  # точки route_room.yaml, циклічно зсунуті так, щоб цикл починався тут
                 7.0, 3.7,
                 6.5, 4.2,
                 0.5, 4.2,
@@ -15,7 +10,7 @@ route_driver_node:
                 6.5, 0.0,
                 7.0, 0.5]
 
-    laps: 2
+    laps: 2  # запуск: spawn_x:=7.0 spawn_y:=2.0 spawn_yaw:=1.5708
     linear_speed: 0.2
     max_angular_speed: 0.6
     lookahead_distance: 0.5

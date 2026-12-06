@@ -1,60 +1,45 @@
 """
-Map manager: turns operator commands into actions of the correction layer (part of the SYSTEM).
+Вузол керування картою: перетворює команди оператора на дії коригувального шару (частина системи).
 
-As described in the thesis (chapter 2): map_manager_node receives operator
-commands and turns them into actions of the correction layer - it starts
-slam_toolbox in the required mode, and calls the package services to save the
-pose graph with the map to a file and to load them at the next start.
+map_manager_node запускає slam_toolbox у потрібному режимі та викликає його
+сервіси, щоб зберегти граф поз разом з картою у файл і завантажити їх пізніше.
 
-Requirements covered:
-  FR-10  the operator selects the mode: mapping or localization on a saved map (~/set_mode)
-  FR-11  save the built map to a file on operator command (~/save_map)
-  FR-12  load a previously saved map at start-up (parameters startup_mode / startup_map)
-  FR-13  localize on the loaded map without changing it (localization_slam_toolbox_node
-         refuses to serialize; map_manager never saves in localization mode)
+Вимоги:
+  FR-10  вибір режиму: картографування чи локалізація на збереженій карті (~/set_mode)
+  FR-11  збереження карти у файл за командою оператора (~/save_map)
+  FR-12  завантаження збереженої карти під час старту (startup_mode / startup_map)
+  FR-13  локалізація без зміни карти (у режимі локалізації карта не зберігається)
 
-Modes (~/set_mode):
-  mapping                       new map from the given pose (normally the origin)
-  mapping + map_name            CONTINUE mapping on a saved pose graph, starting at the
-                                given pose (slam_toolbox START_AT_GIVEN_POSE):
-                                the new scans extend the old graph
-  localization + map_name       localize on a saved graph without changing it
+Режими (~/set_mode):
+  mapping                       нова карта від заданої пози
+  mapping + map_name            продовження картографування на збереженому графі поз
+                                від заданої пози (START_AT_GIVEN_POSE)
+  localization + map_name       локалізація на збереженому графі без його зміни
 
-How slam_toolbox is run. The slam_toolbox 2.6.10 nodes are plain (not
-lifecycle) nodes and the mode is fixed when a node starts, so a mode switch
-means: stop the running node, start the other one. map_manager supervises it
-as a CHILD PROCESS (`ros2 launch gnssd_bringup slam_<mode>.launch.py`) in its
-own process group; stopping sends SIGINT, then SIGTERM, then SIGKILL to the
-whole group, so no orphan process is left (map_manager_core.ChildProcess).
-After every switch sensor_monitor's correction check is reset (the new
-map -> odom is a new reference).
+Режим slam_toolbox фіксується під час старту вузла, тому перемикання означає
+зупинити один вузол і запустити інший. map_manager запускає його як дочірній
+процес (`ros2 launch gnssd_bringup slam_<mode>.launch.py`) у власній групі
+процесів і зупиняє всю групу через SIGINT, SIGTERM, SIGKILL
+(map_manager_core.ChildProcess). Після перемикання перевірка узгодженості
+корекції в sensor_monitor скидається.
 
-Optional safety action (checkpoint_on_scan_lost, default off): when
-sensor_monitor reports the lidar LOST while mapping, the current pose graph is
-serialized to maps/checkpoint_<time>, i.e. before any post-outage scan can
-corrupt it. The operator can later localize on it (map_name "last_checkpoint").
+checkpoint_on_scan_lost (типово вимкнено): при втраті даних лідара під час
+картографування граф поз зберігається в maps/checkpoint_<time>, поки скани
+після втрати його не зіпсували; на ньому можна локалізуватися (map_name
+"last_checkpoint").
 
-Initial pose with use_base_pose: the last VALID corrected pose propagated with
-the base layer, i.e. map -> odom of the last valid update composed with the
-current EKF pose in odom. While the correction is INVALID, "last valid" comes
-from sensor_monitor's diagnostics (last_valid_map_to_odom_*: the update before
-the alarm); otherwise it is the current map -> odom.
+Початкова поза з use_base_pose: map -> odom останнього дійсного оновлення,
+скомпоноване з поточною позою EKF. Поки корекція INVALID, воно береться з
+діагностики sensor_monitor (last_valid_map_to_odom_*). /tf та
+/odometry/filtered зчитуються лише в момент такого перемикання, тимчасовою
+підпискою на одне повідомлення.
 
-CPU: /tf and /odometry/filtered are NOT subscribed permanently (that
-cost ~20 % of a core in Python). Both are read once, at the moment a switch
-with use_base_pose needs them: a temporary subscription waits for one message
-and is destroyed again.
-
-Services:   ~/save_map (gnssd_interfaces/SaveMap), ~/set_mode (SetMode), ~/status (GetStatus)
-Publishes:  /map_manager/events (std_msgs/String), one line per mode switch / save / load
-Subscribes: /correction_valid, /diagnostics; /tf and /odometry/filtered once per switch
-Calls:      /slam_toolbox/serialize_map, /sensor_monitor_node/reset_correction_check
-Runs:       nav2_map_server map_saver_cli for the occupancy grid (.pgm/.yaml)
-
-Why map_saver_cli is run here and not through /slam_toolbox/save_map: the
-slam_toolbox service starts the same tool with its default 2 s timeout, which
-is too short on this machine while the simulation is running (the saver did
-not receive the latched /map in time, "Failed to spin map subscription").
+Сервіси:   ~/save_map (gnssd_interfaces/SaveMap), ~/set_mode (SetMode), ~/status (GetStatus)
+Публікує:  /map_manager/events (std_msgs/String), рядок на перемикання / збереження / завантаження
+Підписки:  /correction_valid, /diagnostics; /tf та /odometry/filtered раз на перемикання
+Викликає:  /slam_toolbox/serialize_map, /sensor_monitor_node/reset_correction_check
+Запускає:  nav2_map_server map_saver_cli для сітки зайнятості (.pgm/.yaml); сервіс
+           /slam_toolbox/save_map має тайм-аут 2 с, якого тут не вистачає
 """
 
 import math
@@ -78,7 +63,7 @@ from gnssd_tools.map_manager_core import (ChildProcess, MapStore, MAPPING,
                                           validate_mode_command)
 from gnssd_tools.node_runner import run_node
 
-SAMPLE_TIMEOUT = 2.0      # s, wait for one /tf or /odometry/filtered message at a switch
+SAMPLE_TIMEOUT = 2.0      # с, очікування одного повідомлення /tf чи /odometry/filtered
 
 
 def yaw_from_quaternion(q):
@@ -86,7 +71,7 @@ def yaw_from_quaternion(q):
 
 
 def compose(a, b):
-    """Pose composition a (+) b of 2D poses (x, y, yaw)."""
+    """Композиція a (+) b 2D-поз (x, y, yaw)."""
     ax, ay, ayaw = a
     bx, by, byaw = b
     return (ax + math.cos(ayaw) * bx - math.sin(ayaw) * by,
@@ -95,7 +80,7 @@ def compose(a, b):
 
 
 def map_to_odom_from_tf(msg):
-    """(x, y, yaw) of map -> odom if this /tf message contains it, else None."""
+    """Повернути (x, y, yaw) map -> odom з повідомлення /tf або None."""
     for transform in msg.transforms:
         if transform.header.frame_id == 'map' and transform.child_frame_id == 'odom':
             t = transform.transform
@@ -104,13 +89,13 @@ def map_to_odom_from_tf(msg):
 
 
 def pose_from_odometry(msg):
-    """(x, y, yaw) of an Odometry message."""
+    """Повернути (x, y, yaw) з повідомлення Odometry."""
     p = msg.pose.pose
     return (p.position.x, p.position.y, yaw_from_quaternion(p.orientation))
 
 
 class MapManagerNode(Node):
-    """Supervises slam_toolbox and serves the operator commands."""
+    """Контролює slam_toolbox і обслуговує команди оператора."""
 
     def __init__(self):
         super().__init__('map_manager_node')
@@ -130,14 +115,10 @@ class MapManagerNode(Node):
         self.map_name = ''
         self.switch_lock = threading.Lock()
 
-        # Inputs for use_base_pose and the checkpoint.
-        self.correction_valid = True
-        self.last_valid_map_to_odom = None   # from sensor_monitor while INVALID
+        self.correction_valid = True  # входи для use_base_pose і контрольної копії карти
+        self.last_valid_map_to_odom = None   # від sensor_monitor, поки INVALID
         self.scan_lost = False
-        # /diagnostics callbacks can run in parallel (multi-threaded executor):
-        # the lock makes "scan just became LOST" true for exactly one of them,
-        # otherwise two messages could both request a checkpoint.
-        self.scan_state_lock = threading.Lock()
+        self.scan_state_lock = threading.Lock()  # перехід у LOST бачить лише один callback
 
         group = ReentrantCallbackGroup()
         self.events = self.create_publisher(
@@ -159,12 +140,10 @@ class MapManagerNode(Node):
         self.create_subscription(DiagnosticArray, '/diagnostics', self.on_diagnostics, 10,
                                  callback_group=group)
 
-        # FR-12: start in the configured mode once the node is up.
-        self.startup_timer = self.create_timer(0.5, self.start_up, callback_group=group)
-
-    # ---- start-up and mode switching -------------------------------------
+        self.startup_timer = self.create_timer(0.5, self.start_up, callback_group=group)  # FR-12
 
     def start_up(self):
+        """Після старту вузла один раз перейти в налаштований режим."""
         self.startup_timer.cancel()
         x, y, yaw = self.startup_pose
         ok, message = self.switch_mode(self.startup_mode, self.startup_map, (x, y, yaw),
@@ -173,38 +152,35 @@ class MapManagerNode(Node):
             self.get_logger().error(f'Start-up failed: {message}')
 
     def switch_mode(self, mode, map_name, pose, reason):
-        """Stop the running slam_toolbox, start the requested one. Returns (ok, message)."""
+        """Зупинити slam_toolbox і запустити потрібний; повернути (ok, message)."""
         ok, message, resolved_map = validate_mode_command(
-            mode, map_name, False, True, self.store)
+            mode, map_name, False, True, self.store)  # перевірка команди та назви карти
         if not ok:
             return False, message
-        with self.switch_lock:
-            stopped_by = self.child.stop()
+        with self.switch_lock:  # лише одне перемикання одночасно
+            stopped_by = self.child.stop()  # SIGINT -> SIGTERM -> SIGKILL
             launch_file = 'slam_mapping.launch.py' if mode == MAPPING else \
                 'slam_localization.launch.py'
             command = ['ros2', 'launch', 'gnssd_bringup', launch_file]
-            if resolved_map:
-                # Load the saved graph and start at `pose` (mapping: continue the graph).
+            if resolved_map:  # завантажити граф, почати з `pose` (mapping: продовжити граф)
                 command += [f'map_file:={self.store.base_path(resolved_map)}',
                             f'x:={pose[0]:.4f}', f'y:={pose[1]:.4f}', f'yaw:={pose[2]:.5f}']
-            pid = self.child.start(command, log_file=self.child_log)
+            pid = self.child.start(command, log_file=self.child_log)  # новий slam_toolbox
             previous = self.mode
             self.mode, self.map_name = mode, resolved_map
             if resolved_map:
                 self.event(f'load map={resolved_map} for {mode} pose=({pose[0]:.3f}, '
                            f'{pose[1]:.3f}, {math.degrees(pose[2]):.2f} deg)')
             self.event(f'mode {previous} -> {mode} ({reason}); previous slam stopped by '
-                       f'{stopped_by}; new pid {pid}')
-        self.reset_correction_check()
+                       f'{stopped_by}; new pid {pid}')  # запис у журнал подій
+        self.reset_correction_check()  # новий процес: нова історія map -> odom
         return True, message
 
     def reset_correction_check(self):
-        """Tell sensor_monitor that the new slam_toolbox starts a new map -> odom."""
+        """Повідомити sensor_monitor, що новий slam_toolbox починає нове map -> odom."""
         if self.reset_client.wait_for_service(timeout_sec=2.0):
             self.call(self.reset_client, Trigger.Request(), timeout=5.0)
         self.correction_valid, self.last_valid_map_to_odom = True, None
-
-    # ---- operator services --------------------------------------------------
 
     def on_set_mode(self, request, response):
         pose = (request.x, request.y, request.yaw)
@@ -235,7 +211,7 @@ class MapManagerNode(Node):
         return response
 
     def save(self, name, with_grid):
-        """Serialize the pose graph (and optionally the occupancy grid). Returns (ok, files)."""
+        """Зберегти граф поз (і за потреби сітку); повернути (ok, files)."""
         os.makedirs(self.store.folder, exist_ok=True)
         base = self.store.base_path(name)
         ok = True
@@ -252,7 +228,7 @@ class MapManagerNode(Node):
         return ok, present
 
     def save_grid(self, base):
-        """Write the latched /map to <base>.pgm/.yaml with nav2's map_saver_cli."""
+        """Записати latched /map у .pgm/.yaml через map_saver_cli."""
         command = ['ros2', 'run', 'nav2_map_server', 'map_saver_cli', '-f', base,
                    '--ros-args', '-p', f'save_map_timeout:={self.grid_save_timeout}',
                    '-p', 'map_subscribe_transient_local:=true']
@@ -273,8 +249,6 @@ class MapManagerNode(Node):
         response.uptime = self.child.uptime()
         response.message = 'running' if self.child.is_running() else 'slam_toolbox not running'
         return response
-
-    # ---- inputs -------------------------------------------------------------
 
     def on_correction_valid(self, msg):
         self.correction_valid = msg.data
@@ -303,9 +277,9 @@ class MapManagerNode(Node):
         self.event(f'checkpoint requested map={name} (lidar LOST)')
 
     def last_valid_corrected_pose(self):
-        """Compose map -> odom of the last valid update with the current EKF pose."""
+        """Повернути скориговану позу з останнього дійсного map -> odom."""
         if not self.correction_valid:
-            map_to_odom = self.last_valid_map_to_odom   # the update before the alarm
+            map_to_odom = self.last_valid_map_to_odom   # оновлення до тривоги
         else:
             map_to_odom = self.read_one(TFMessage, '/tf', map_to_odom_from_tf)
         base_pose = self.read_one(Odometry, '/odometry/filtered', pose_from_odometry)
@@ -314,12 +288,7 @@ class MapManagerNode(Node):
         return compose(map_to_odom, base_pose)
 
     def read_one(self, message_type, topic, extract):
-        """
-        Subscribe, wait for the first message for which extract(msg) is not None, unsubscribe.
-
-        Used instead of permanent subscriptions: the value is needed only at a
-        switch. Returns None after SAMPLE_TIMEOUT.
-        """
+        """Дочекатися одного придатного повідомлення з топіка або None."""
         result = []
         done = threading.Event()
 
@@ -332,15 +301,13 @@ class MapManagerNode(Node):
         subscription = self.create_subscription(message_type, topic, callback, 100,
                                                 callback_group=self.group)
         done.wait(SAMPLE_TIMEOUT)
-        self.destroy_subscription(subscription)
+        self.destroy_subscription(subscription)  # підписка лише на час перемикання
         if not result:
             self.get_logger().error(f'No usable message on {topic} within {SAMPLE_TIMEOUT} s')
         return result[0] if result else None
 
-    # ---- helpers --------------------------------------------------------------
-
     def call(self, client, request, timeout=None):
-        """Call a service from inside a callback (multi-threaded executor); None on failure."""
+        """Викликати сервіс із callback-а; повернути відповідь або None."""
         timeout = self.service_timeout if timeout is None else timeout
         if not client.wait_for_service(timeout_sec=timeout):
             self.get_logger().error(f'Service {client.srv_name} not available')

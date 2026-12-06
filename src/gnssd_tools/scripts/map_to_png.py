@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """
-Save the last /map of a bag as a PNG figure (for the thesis).
+Зберегти останню /map з bag як рисунок PNG (для дипломної роботи).
 
-The occupancy grid is drawn in its map coordinates: free cells white,
-occupied black, unknown grey. Optionally the /ground_truth trajectory is drawn
-on top: because every run starts at the world origin, the map frame and the
-world frame coincide, so no transformation is needed.
+Вільні клітинки білі, зайняті чорні, невідомі сірі. За бажанням поверх малюється
+траєкторія /ground_truth (кадри map і world збігаються, бо запуск стартує в початку
+координат світу).
 
-Run with the Python of evo's venv (rosbags, numpy, matplotlib):
+Запуск інтерпретатором Python з venv evo (rosbags, numpy, matplotlib):
   ~/.venvs/evo/bin/python src/gnssd_tools/scripts/map_to_png.py <bag> out.png
   ~/.venvs/evo/bin/python src/gnssd_tools/scripts/map_to_png.py <bag> out.png --ground-truth
 """
@@ -17,14 +16,14 @@ from pathlib import Path
 
 import matplotlib
 matplotlib.use('Agg')
-import matplotlib.pyplot as plt  # noqa: E402  (must come after matplotlib.use)
+import matplotlib.pyplot as plt  # noqa: E402  (лише після matplotlib.use)
 import numpy as np  # noqa: E402
 from rosbags.highlevel import AnyReader  # noqa: E402
 from rosbags.typesys import get_typestore, Stores  # noqa: E402
 
 
 def read_bag(bag_path, with_ground_truth):
-    """Return the last OccupancyGrid message and the ground-truth x, y lists."""
+    """Прочитати останню карту та еталонну траєкторію з bag."""
     last_map = None
     xs, ys = [], []
     topics = ['/map'] + (['/ground_truth'] if with_ground_truth else [])
@@ -55,8 +54,7 @@ def main():
     info = grid.info
     cells = np.array(grid.data, dtype=np.int16).reshape(info.height, info.width)
 
-    # -1 unknown -> grey, 0 free -> white, 100 occupied -> black.
-    image = np.full(cells.shape, 0.75)
+    image = np.full(cells.shape, 0.75)  # -1 невідома -> сіра, 0 вільна -> біла, 100 -> чорна
     known = cells >= 0
     image[known] = 1.0 - cells[known] / 100.0
 

@@ -1,107 +1,100 @@
 <?xml version="1.0"?>
 <!--
-  All physical and sensor parameters of the robot in one place.
+  Усі фізичні параметри та параметри датчиків робота в одному місці.
 
-  The values describe a small indoor differential-drive robot of the
-  TurtleBot class (footprint about 0.3 m). Units are SI: metres, kilograms,
-  radians, seconds.
+  Значення описують невеликого робота з диференціальним приводом для приміщень
+  класу TurtleBot (габарит близько 0.3 м). Одиниці SI: метри, кілограми,
+  радіани, секунди.
 
-  Coordinate convention (REP 103): x forward, y left, z up.
-  base_link sits in the middle of the wheel axle, at axle height.
+  Система координат (REP 103): x уперед, y ліворуч, z угору.
+  base_link розташований посередині осі коліс, на висоті осі.
 -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-  <!-- ===================== Chassis ===================== -->
+  <!-- ===================== Шасі ===================== -->
   <xacro:property name="chassis_length" value="0.28"/>
   <xacro:property name="chassis_width"  value="0.22"/>
   <xacro:property name="chassis_height" value="0.10"/>
   <xacro:property name="chassis_mass"   value="2.0"/>
-  <!-- Chassis centre relative to base_link. It is shifted backwards so that
-       the centre of mass lies between the wheel axle and the rear caster;
-       otherwise the robot would tip forward onto its nose. -->
-  <xacro:property name="chassis_x_offset" value="-0.04"/>
+  <xacro:property name="chassis_x_offset" value="-0.04"/>  <!-- центр шасі відносно base_link, зміщений назад, щоб центр мас лежав між віссю коліс і заднім опорним колесом; інакше робот перекинувся б уперед на "ніс" -->
   <xacro:property name="chassis_z_offset" value="0.04"/>
 
-  <!-- ===================== Drive wheels ===================== -->
+  <!-- ===================== Ведучі колеса ===================== -->
   <xacro:property name="wheel_radius"     value="0.035"/>
   <xacro:property name="wheel_width"      value="0.025"/>
   <xacro:property name="wheel_mass"       value="0.15"/>
-  <!-- Distance between the centres of the two wheels (track width). -->
-  <xacro:property name="wheel_separation" value="0.26"/>
+  <xacro:property name="wheel_separation" value="0.26"/>  <!-- відстань між центрами двох коліс (колія) -->
 
-  <!-- ===================== Rear caster ===================== -->
+  <!-- ===================== Заднє опорне колесо ===================== -->
   <xacro:property name="caster_radius"   value="0.015"/>
   <xacro:property name="caster_mass"     value="0.05"/>
   <xacro:property name="caster_x_offset" value="-0.11"/>
-  <!-- The caster must touch the ground together with the wheels:
-       its centre is (wheel_radius - caster_radius) below the axle. -->
-  <xacro:property name="caster_z_offset" value="${caster_radius - wheel_radius}"/>
+  <xacro:property name="caster_z_offset" value="${caster_radius - wheel_radius}"/>  <!-- опорне колесо має торкатися підлоги разом з колесами: його центр на (wheel_radius - caster_radius) нижче осі -->
 
-  <!-- ===================== 2D lidar ===================== -->
-  <!-- Body roughly the size of an RPLIDAR A1, mounted on top of the chassis. -->
-  <xacro:property name="lidar_radius"   value="0.035"/>
+  <!-- ===================== 2D-лідар ===================== -->
+  <xacro:property name="lidar_radius"   value="0.035"/>  <!-- корпус приблизно розміру RPLIDAR A1, встановлений зверху на шасі -->
   <xacro:property name="lidar_height"   value="0.045"/>
   <xacro:property name="lidar_mass"     value="0.17"/>
   <xacro:property name="lidar_x_offset" value="0.0"/>
   <xacro:property name="lidar_z_offset"
                   value="${chassis_z_offset + chassis_height / 2 + lidar_height / 2}"/>
 
-  <xacro:property name="lidar_update_rate"  value="10"/>     <!-- Hz -->
-  <xacro:property name="lidar_samples"      value="360"/>    <!-- one beam per degree -->
-  <xacro:property name="lidar_range_min"    value="0.12"/>   <!-- m -->
-  <xacro:property name="lidar_range_max"    value="12.0"/>   <!-- m -->
-  <xacro:property name="lidar_noise_stddev" value="0.01"/>   <!-- m, gaussian range noise -->
+  <xacro:property name="lidar_update_rate"  value="10"/>     <!-- Гц -->
+  <xacro:property name="lidar_samples"      value="360"/>    <!-- один промінь на градус -->
+  <xacro:property name="lidar_range_min"    value="0.12"/>   <!-- м -->
+  <xacro:property name="lidar_range_max"    value="12.0"/>   <!-- м -->
+  <xacro:property name="lidar_noise_stddev" value="0.01"/>   <!-- м, гаусів шум дальності -->
 
   <!-- ===================== IMU ===================== -->
   <xacro:property name="imu_size"     value="0.02"/>
   <xacro:property name="imu_mass"     value="0.01"/>
   <xacro:property name="imu_x_offset" value="0.0"/>
   <xacro:property name="imu_z_offset" value="0.02"/>
-  <xacro:property name="imu_update_rate" value="100"/>   <!-- Hz -->
+  <xacro:property name="imu_update_rate" value="100"/>   <!-- Гц -->
 
-  <!-- Gyroscope: model of a CALIBRATED MEMS gyro of the Bosch BMI088 class.
+  <!-- Гіроскоп: модель ВІДКАЛІБРОВАНОГО MEMS-гіроскопа класу Bosch BMI088.
 
-       White noise. Datasheet noise density ~0.014 deg/s/sqrt(Hz). The IMU
-       publishes at 100 Hz, so the bandwidth is ~50 Hz:
-         0.014 deg/s/sqrt(Hz) * sqrt(50 Hz) = 0.099 deg/s = 0.0017 rad/s.
+       Білий шум. Спектральна густина шуму за даташитом ~0.014 град/с/sqrt(Гц).
+       IMU публікує з частотою 100 Гц, тож смуга ~50 Гц:
+         0.014 град/с/sqrt(Гц) * sqrt(50 Гц) = 0.099 град/с = 0.0017 рад/с.
 
-       Bias. The large turn-on offset of a MEMS gyro is assumed to be removed
-       before every run by averaging the gyro while the robot stands still.
-       What remains is a small residual, modelled as
-         bias_mean = 0, bias_stddev = 1.0e-4 rad/s (about 0.02 deg/s).
-       Gazebo draws this bias once per run from N(bias_mean, bias_stddev)
-       (with a random sign) and keeps it; the seed option of gz sim makes the draw
-       repeatable, see sim.launch.py.
+       Зміщення нуля. Велике початкове зміщення нуля MEMS-гіроскопа вважається
+       усуненим перед кожним запуском усередненням показів гіроскопа, поки робот
+       стоїть. Лишається малий залишок, змодельований як
+         bias_mean = 0, bias_stddev = 1.0e-4 рад/с (близько 0.02 град/с).
+       Gazebo розігрує це зміщення один раз на запуск з N(bias_mean, bias_stddev)
+       (з випадковим знаком) і тримає його; опція seed у gz sim робить розіграш
+       відтворюваним, див. sim.launch.py.
 
-       In-run bias instability (dynamic bias). BMI088 class: ~2 deg/h
-       = 1e-5 rad/s. gz-sensors 8 supports it as a first-order Gauss-Markov
-       process (dynamic_bias_stddev, dynamic_bias_correlation_time). The
-       correlation time is chosen longer than a run, so it acts as a slow
-       drift of the bias.
-       NOTE: gz-sensors' dynamic_bias_stddev is NOT the
-       stationary standard deviation of the drift. Its update is
+       Нестабільність зміщення під час запуску (динамічне зміщення). Клас BMI088:
+       ~2 град/год = 1e-5 рад/с. gz-sensors 8 підтримує її як гаус-марковський
+       процес першого порядку (dynamic_bias_stddev, dynamic_bias_correlation_time).
+       Час кореляції обрано довшим за запуск, тож це діє як повільний дрейф
+       зміщення нуля гіроскопа.
+       ПРИМІТКА (виправлено на кроці 4): dynamic_bias_stddev у gz-sensors НЕ є
+       стаціонарним СКВ дрейфу. Його оновлення
          b(k+1) = exp(-dt/tau) b(k) + N(0, sigma_gz^2 tau/2 (1 - exp(-2 dt/tau))),
-       whose stationary standard deviation is sigma_gz * sqrt(tau / 2).
-       imu_gyro_dynamic_bias_stddev below is the physical (stationary) value;
-       robot.urdf.xacro converts it: sigma_gz = value / sqrt(tau / 2).
-       The earlier model passed 1e-5 directly, i.e. a stationary drift of 2.2e-4 rad/s. -->
-  <xacro:property name="imu_gyro_noise_stddev"            value="0.0017"/>   <!-- rad/s -->
-  <xacro:property name="imu_gyro_bias_mean"               value="0.0"/>      <!-- rad/s -->
-  <xacro:property name="imu_gyro_bias_stddev"             value="1.0e-4"/>   <!-- rad/s -->
-  <xacro:property name="imu_gyro_dynamic_bias_stddev"     value="1.0e-5"/>   <!-- rad/s, stationary -->
-  <xacro:property name="imu_gyro_dynamic_bias_corr_time"  value="1000.0"/>   <!-- s -->
+       стаціонарне СКВ якого дорівнює sigma_gz * sqrt(tau / 2).
+       imu_gyro_dynamic_bias_stddev нижче - фізичне (стаціонарне) значення;
+       robot.urdf.xacro перераховує його: sigma_gz = value / sqrt(tau / 2).
+       На кроці 3 передавалося 1e-5 напряму, тобто стаціонарний дрейф 2.2e-4 рад/с. -->
+  <xacro:property name="imu_gyro_noise_stddev"            value="0.0017"/>   <!-- рад/с -->
+  <xacro:property name="imu_gyro_bias_mean"               value="0.0"/>      <!-- рад/с -->
+  <xacro:property name="imu_gyro_bias_stddev"             value="1.0e-4"/>   <!-- рад/с -->
+  <xacro:property name="imu_gyro_dynamic_bias_stddev"     value="1.0e-5"/>   <!-- рад/с, стаціонарне -->
+  <xacro:property name="imu_gyro_dynamic_bias_corr_time"  value="1000.0"/>   <!-- с -->
 
-  <!-- Accelerometer: NOT FUSED BY THE EKF (only the gyro z rate is used).
-       The values are the old placeholders and only matter if the
-       accelerometer is used later. -->
-  <xacro:property name="imu_accel_noise_stddev" value="0.02"/>     <!-- m/s^2 -->
-  <xacro:property name="imu_accel_bias_mean"    value="0.01"/>     <!-- m/s^2 -->
-  <xacro:property name="imu_accel_bias_stddev"  value="0.001"/>    <!-- m/s^2 -->
+  <!-- Акселерометр: EKF його НЕ ВИКОРИСТОВУЄ (береться лише кутова швидкість гіроскопа
+       навколо z). Значення - старі заглушки, важливі лише якщо акселерометр
+       використають пізніше. -->
+  <xacro:property name="imu_accel_noise_stddev" value="0.02"/>     <!-- м/с^2 -->
+  <xacro:property name="imu_accel_bias_mean"    value="0.01"/>     <!-- м/с^2 -->
+  <xacro:property name="imu_accel_bias_stddev"  value="0.001"/>    <!-- м/с^2 -->
 
-  <!-- ===================== Drive controller ===================== -->
-  <xacro:property name="odom_publish_rate" value="50"/>   <!-- Hz, /odom_raw -->
+  <!-- ===================== Регулятор приводу ===================== -->
+  <xacro:property name="odom_publish_rate" value="50"/>   <!-- Гц, /odom_raw -->
 
-  <!-- ===================== Ground truth ===================== -->
-  <xacro:property name="ground_truth_publish_rate" value="50"/>   <!-- Hz, /ground_truth -->
+  <!-- ===================== Еталонна траєкторія ===================== -->
+  <xacro:property name="ground_truth_publish_rate" value="50"/>   <!-- Гц, /ground_truth -->
 
 </robot>

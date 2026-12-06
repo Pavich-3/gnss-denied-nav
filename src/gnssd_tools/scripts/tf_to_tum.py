@@ -1,32 +1,24 @@
 #!/usr/bin/env python3
 """
-Extract a trajectory parent -> child from the TF messages of a bag, as a TUM file.
+Витягти траєкторію parent -> child з TF-повідомлень bag у файл формату TUM.
 
-Why this script exists: some estimates exist only as TF (e.g. map -> odom
-from slam_toolbox combined with odom -> base_link from the EKF). evo can read
-TF from a bag (`/tf:parent.child`) only with ROS's tf2_py, which is not
-available in evo's own venv (~/.venvs/evo). This script needs only `rosbags`,
-numpy and scipy, which evo already brings, and writes a TUM file that any
-evo command reads.
+Деякі оцінки існують лише як TF (напр. map -> odom від slam_toolbox разом з
+odom -> base_link від EKF). evo читає TF з bag лише через tf2_py з ROS, якого немає
+у venv evo; цьому скрипту потрібні лише rosbags, numpy і scipy.
 
-How it works:
-  1. read all transforms from /tf and /tf_static, grouped by edge
-     (parent frame -> child frame);
-  2. find the chain of edges from the requested parent down to the child;
-  3. for every time stamp of the busiest dynamic edge in the chain,
-     look up every edge at that time (static edges are constant, dynamic
-     ones are interpolated: translation linearly, rotation by slerp; no
-     extrapolation), and multiply the transforms along the chain;
-     inside a gap longer than MAX_INTERPOLATION_GAP the last value is HELD
-     (zero-order hold): e.g. while the lidar is off, slam_toolbox keeps
-     re-sending its last map -> odom with the old stamp - the correction is
-     frozen, and interpolating to the next value would smear the change
-     after the outage back over it;
-  4. write "t x y z qx qy qz qw" lines (TUM format, header stamps in seconds).
+Як це працює:
+  1. прочитати /tf і /tf_static, згрупувавши перетворення за ребрами parent -> child;
+  2. знайти ланцюжок ребер від заданого батьківського кадру до дочірнього;
+  3. для кожної мітки найактивнішого динамічного ребра взяти кожне ребро на цей
+     момент (динамічні інтерполюються: зсув лінійно, поворот через slerp, без
+     екстраполяції) і перемножити перетворення; у розриві, довшому за
+     MAX_INTERPOLATION_GAP, утримується останнє значення (поки лідар вимкнено,
+     корекція заморожена, а інтерполяція розмазала б наступну зміну на весь розрив);
+  4. записати рядки "t x y z qx qy qz qw" (мітки в секундах).
 
-Run with the Python of evo's venv:
+Запуск інтерпретатором Python з venv evo:
   ~/.venvs/evo/bin/python src/gnssd_tools/scripts/tf_to_tum.py <bag> odom base_link out.tum
-Then e.g.:
+Далі, наприклад:
   ~/.venvs/evo/bin/evo_ape tum ground_truth.tum out.tum
 """
 
@@ -39,24 +31,21 @@ from rosbags.highlevel import AnyReader
 from rosbags.typesys import get_typestore, Stores
 from scipy.spatial.transform import Rotation, Slerp
 
-MAX_INTERPOLATION_GAP = 1.0  # s; larger gaps are held, not interpolated
+MAX_INTERPOLATION_GAP = 1.0  # с; довші розриви утримуються, а не інтерполюються
 
 
 class Edge:
-    """All recorded transforms of one TF edge parent -> child, sorted by time."""
+    """Записані перетворення одного TF-ребра, відсортовані за часом."""
 
     def __init__(self, parent, child, static):
         self.parent = parent
         self.child = child
         self.static = static
-        self.samples = []  # (time, translation[3], quaternion xyzw[4])
+        self.samples = []  # (час, зсув[3], кватерніон xyzw[4])
 
     def finish(self):
-        """Sort the samples and prepare them for interpolation."""
-        # Some publishers repeat the same stamp (slam_toolbox re-sends map -> odom
-        # every 20 ms with the stamp of the last scan). Keep the latest sample
-        # per stamp, so the times are strictly increasing.
-        latest_per_stamp = {}
+        """Відсортувати зразки й підготувати їх до інтерполяції."""
+        latest_per_stamp = {}  # slam_toolbox повторює мітку map -> odom; лишається останній
         for sample in self.samples:
             latest_per_stamp[sample[0]] = sample
         self.samples = sorted(latest_per_stamp.values(), key=lambda sample: sample[0])
@@ -67,17 +56,14 @@ class Edge:
             self.slerp = Slerp(self.times, self.rotations)
 
     def lookup(self, t):
-        """Return the 4x4 transform at time t, or None if t is outside the recorded span."""
+        """Повернути перетворення 4x4 на момент t або None поза записом."""
         if self.static:
             return to_matrix(self.translations[-1], self.rotations[-1])
         if t < self.times[0] or t > self.times[-1]:
             return None
-        # Inside a long gap (the publisher kept re-sending an old stamp, e.g.
-        # slam_toolbox's map -> odom while the lidar is off) the transform was
-        # frozen: hold the last value instead of interpolating to the next one.
         i = np.searchsorted(self.times, t, side='right') - 1
         if i + 1 < len(self.times) and self.times[i + 1] - self.times[i] > MAX_INTERPOLATION_GAP:
-            return to_matrix(self.translations[i], self.rotations[i])
+            return to_matrix(self.translations[i], self.rotations[i])  # заморожене: утримати
         translation = np.array([np.interp(t, self.times, self.translations[:, axis])
                                 for axis in range(3)])
         return to_matrix(translation, self.slerp([t])[0])
@@ -91,7 +77,7 @@ def to_matrix(translation, rotation):
 
 
 def read_edges(bag_path):
-    """Read /tf and /tf_static into {(parent, child): Edge}."""
+    """Прочитати /tf і /tf_static у словник ребер."""
     edges = {}
     typestore = get_typestore(Stores.ROS2_HUMBLE)
     with AnyReader([Path(bag_path)], default_typestore=typestore) as reader:
@@ -114,7 +100,7 @@ def read_edges(bag_path):
 
 
 def find_chain(edges, parent, child):
-    """Return the list of edges leading from `parent` down to `child`."""
+    """Знайти ланцюжок ребер від parent до child."""
     parent_of = defaultdict(list)
     for edge in edges.values():
         parent_of[edge.child].append(edge)
@@ -145,15 +131,14 @@ def main():
     if not dynamic:
         raise SystemExit('The chain has only static transforms; there is no trajectory')
 
-    # Output times: the stamps of the edge that is published most often.
-    clock = max(dynamic, key=lambda edge: len(edge.times))
+    clock = max(dynamic, key=lambda edge: len(edge.times))  # вихідні часи: найчастіше ребро
 
     lines = []
     for t in clock.times:
         pose = np.eye(4)
         for edge in chain:
             transform = edge.lookup(t)
-            if transform is None:  # some edge has no data at this time yet
+            if transform is None:  # якесь ребро ще не має даних на цей момент
                 break
             pose = pose @ transform
         else:

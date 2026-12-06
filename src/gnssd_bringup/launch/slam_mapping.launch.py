@@ -1,16 +1,14 @@
 """
-Correction layer in MAPPING mode: slam_toolbox async_slam_toolbox_node.
+Коригувальний шар у режимі картографування: slam_toolbox async_slam_toolbox_node.
 
-Started (and stopped) by map_manager_node as a child process; not meant to be
-started by hand next to sim.launch.py, which already runs map_manager_node.
-Config: config/slam_toolbox.yaml.
+Запускається (і зупиняється) вузлом керування картою (map_manager_node) як дочірній
+процес, а не вручну. Конфіг: config/slam_toolbox.yaml.
 
-Without arguments a new map is started. With
-  map_file:=<maps folder>/<name>   (without extension; .posegraph/.data are read)
-  x:= y:= yaw:=                    pose of the robot in the map frame
-the saved pose graph is loaded and mapping CONTINUES on it from that pose
-(slam_toolbox reads map_file_name + map_start_pose at start-up and
-deserializes with START_AT_GIVEN_POSE; recovery).
+Без аргументів починається нова карта. З
+  map_file:=<тека карт>/<name>     (без розширення; читаються .posegraph/.data)
+  x:= y:= yaw:=                    поза робота у фреймі map
+збережений граф поз завантажується, і картографування продовжується на ньому від цієї
+пози (START_AT_GIVEN_POSE).
 """
 
 import os

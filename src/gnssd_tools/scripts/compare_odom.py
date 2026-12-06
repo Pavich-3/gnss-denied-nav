@@ -1,15 +1,11 @@
 #!/usr/bin/env python3
 """
-Compare noisy wheel odometry (/odom) with the simulator's exact odometry (/odom_raw).
+Порівняти зашумлену колісну одометрію (/odom) з точною одометрією симулятора (/odom_raw).
 
-Reads a rosbag2 recording and draws two plots:
-  left   the two trajectories in the x-y plane;
-  right  the distance between the two positions over time (the drift).
+Читає bag і будує два графіки: траєкторії в площині x-y (ліворуч) і відстань між
+положеннями в часі, тобто дрейф (праворуч). З odom_noise:=false дрейф ~ 0.
 
-With the noise node enabled the drift grows over the run; with
-odom_noise:=false the two trajectories must coincide (drift ~ 0).
-
-Usage (after `source install/setup.bash`):
+Використання (після `source install/setup.bash`):
   python3 src/gnssd_tools/scripts/compare_odom.py bags/<bag_folder>
   python3 src/gnssd_tools/scripts/compare_odom.py bags/<bag_folder> -o drift.png
 """
@@ -19,8 +15,8 @@ import math
 import os
 
 import matplotlib
-matplotlib.use('Agg')  # draw into a file; no window needed
-import matplotlib.pyplot as plt  # noqa: E402  (must come after matplotlib.use)
+matplotlib.use('Agg')  # малюємо у файл; вікно не потрібне
+import matplotlib.pyplot as plt  # noqa: E402  (лише після matplotlib.use)
 from nav_msgs.msg import Odometry  # noqa: E402
 from rclpy.serialization import deserialize_message  # noqa: E402
 import rosbag2_py  # noqa: E402
@@ -28,9 +24,8 @@ import yaml  # noqa: E402
 
 
 def read_positions(bag_path, topics):
-    """Return {topic: (times, xs, ys)} for the given Odometry topics in a bag."""
-    # The storage plugin (sqlite3 or mcap) is written in the bag's metadata.
-    with open(os.path.join(bag_path, 'metadata.yaml')) as f:
+    """Прочитати положення з топіків Odometry у bag."""
+    with open(os.path.join(bag_path, 'metadata.yaml')) as f:  # тут записано плагін сховища
         storage_id = yaml.safe_load(f)['rosbag2_bagfile_information']['storage_identifier']
 
     reader = rosbag2_py.SequentialReader()
@@ -52,16 +47,11 @@ def read_positions(bag_path, topics):
 
 
 def drift_over_time(reference, measured):
-    """
-    Return (times, distances) between two trajectories.
-
-    For every measured sample, the reference sample with the closest time stamp
-    is used. Both topics come from the same 50 Hz source, so the stamps match.
-    """
+    """Обчислити відстань між двома траєкторіями в часі."""
     ref_times, ref_xs, ref_ys = reference
     times, xs, ys = measured
     distances = []
-    j = 0
+    j = 0  # обидва топіки з одного джерела 50 Гц, тож найближчі мітки збігаються
     for t, x, y in zip(times, xs, ys):
         while j + 1 < len(ref_times) and abs(ref_times[j + 1] - t) <= abs(ref_times[j] - t):
             j += 1

@@ -1,7 +1,6 @@
-# Current state of the correction layer as supervised by map_manager_node.
 ---
-string mode       # "mapping", "localization" or "stopped"
-string map_name   # localization: the loaded map; mapping: empty
-int32 pid         # process id of the slam_toolbox launch (0 if none)
-float64 uptime    # s since the current mode was started
+string mode       # стан коригувального шару: "mapping", "localization" або "stopped"
+string map_name   # завантажена карта; порожньо - нова карта (mapping з нуля)
+int32 pid         # ідентифікатор процесу launch slam_toolbox (0, якщо немає)
+float64 uptime    # с від запуску поточного режиму
 string message

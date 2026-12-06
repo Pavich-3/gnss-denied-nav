@@ -1,25 +1,17 @@
 """
-Loop closure monitor: counts the loop closures of slam_toolbox during a run.
+Монітор замикань циклу: підраховує замикання циклу slam_toolbox під час запуску.
 
-slam_toolbox does not publish or log automatic loop closures. But its graph
-optimisation (Karto `CorrectPoses`) runs only when a loop is closed, and an
-optimisation moves the poses of OLD graph vertices. Adding a new scan never
-moves old vertices.
+slam_toolbox не повідомляє про замикання циклу, але лише оптимізація після
+замикання зсуває старі вершини графа. Тому вузол стежить за графом поз для RViz
+(/slam_toolbox/graph_visualization) і зараховує подію, щойно відома вершина
+зсунулася більше ніж на `move_threshold` (не більше однієї на повідомлення графа).
 
-So this node watches the pose graph that slam_toolbox publishes for RViz
-(/slam_toolbox/graph_visualization, one sphere marker per vertex, id =
-vertex id) and counts an "optimisation event" whenever a vertex that was
-already known has moved by more than `move_threshold`. One event is counted
-per graph message, so a closure is detected with the time resolution of the
-graph publication (it is published together with the map, every
-map_update_interval = 5 s of sim time).
+За кожної події і при завершенні записує <output_file> (YAML):
+    loop_closures: <кількість>
+    times: [<симуляційний час кожної події, с>, ...]
+    max_vertex_shift: [<найбільший зсув вершини в кожній події, м>, ...]
 
-At every event, and on shutdown, it writes <output_file> (YAML):
-    loop_closures: <count>
-    times: [<sim time of each event, s>, ...]
-    max_vertex_shift: [<largest vertex displacement of each event, m>, ...]
-
-Started by record.launch.py; part of the evaluation tooling, not of the system.
+Запускається з record.launch.py; належить до засобів оцінювання, а не до системи.
 """
 
 import math
@@ -30,18 +22,18 @@ import yaml
 
 from gnssd_tools.node_runner import run_node
 
-VERTEX_NAMESPACE = 'slam_toolbox'   # edges use 'slam_toolbox_edges'
+VERTEX_NAMESPACE = 'slam_toolbox'  # ребра мають простір імен 'slam_toolbox_edges'
 
 
 class LoopClosureMonitorNode(Node):
-    """Detects graph optimisations (= loop closures) from moved graph vertices."""
+    """Виявляє оптимізації графа (= замикання циклу) за зсувом його вершин."""
 
     def __init__(self):
         super().__init__('loop_closure_monitor_node')
         self.output_file = self.declare_parameter('output_file', '').value
         self.move_threshold = self.declare_parameter('move_threshold', 0.005).value
 
-        self.vertices = {}       # vertex id -> (x, y) at the last graph message
+        self.vertices = {}  # id вершини -> (x, y) в останньому повідомленні графа
         self.event_times = []
         self.event_shifts = []
 
@@ -57,8 +49,7 @@ class LoopClosureMonitorNode(Node):
                 current[marker.id] = (marker.pose.position.x, marker.pose.position.y)
                 stamp = marker.header.stamp
 
-        # Largest displacement among the vertices that existed before.
-        largest_shift = 0.0
+        largest_shift = 0.0  # найбільший зсув серед вершин, що існували раніше
         for vertex_id, (x, y) in current.items():
             if vertex_id in self.vertices:
                 old_x, old_y = self.vertices[vertex_id]

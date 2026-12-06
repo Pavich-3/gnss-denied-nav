@@ -1,11 +1,9 @@
-# Switch the correction layer between mapping and localization (FR-10, FR-13).
-string mode            # "mapping" or "localization"
-string map_name        # localization: a map in maps/ (or "last_checkpoint"); mapping: ignored
-float64 x              # localization: initial pose of the robot in the map frame
+string mode            # режим коригувального шару: "mapping" або "localization" (FR-10, FR-13)
+string map_name        # карта в maps/ (або "last_checkpoint"); mapping без карти = нова карта
+float64 x              # з картою: початкова поза робота у фреймі map
 float64 y
-float64 yaw            # rad
-bool use_base_pose     # localization: ignore x/y/yaw and use the last VALID corrected pose
-                       # propagated with the base layer
+float64 yaw            # рад
+bool use_base_pose     # з картою: замість x/y/yaw - остання ДІЙСНА скоригована поза, далі EKF
 ---
 bool success
 string message

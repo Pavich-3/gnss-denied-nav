@@ -1,18 +1,16 @@
 """
-Scripted operator: performs the recovery an operator would do after an invalid correction (STAND).
+Скриптовий оператор: виконує відновлення, яке зробив би оператор після недійсної корекції (стенд).
 
-Used only for the recovery experiments. It waits until
-sensor_monitor reports the corrected estimate invalid (/correction_valid false),
-waits `reaction_delay` seconds (a human needs some time) and then asks
-map_manager_node to switch to `recovery_mode` on the last checkpoint, with the
-initial pose taken from the base layer (use_base_pose):
-  localization  localize on the checkpoint
-  mapping       continue mapping from the checkpoint
-Everything it does is something an operator could do by hand with
-`ros2 service call`. It acts once per run.
+Використовується в експериментах із відновлення. Чекає, доки sensor_monitor
+не позначить корекцію недійсною (/correction_valid false), потім ще
+`reaction_delay` секунд (час реакції людини) і просить map_manager_node
+перейти в `recovery_mode` на останній контрольній копії карти з use_base_pose:
+  localization  локалізація на контрольній копії
+  mapping       продовження картографування з контрольної копії
+Те саме оператор міг би зробити через `ros2 service call`. Діє один раз за запуск.
 
-Subscribes: /correction_valid (std_msgs/Bool, transient local)
-Calls:      /map_manager_node/set_mode (gnssd_interfaces/SetMode)
+Підписка:  /correction_valid (std_msgs/Bool, transient local)
+Виклики:   /map_manager_node/set_mode (gnssd_interfaces/SetMode)
 """
 
 from gnssd_interfaces.srv import SetMode
@@ -24,7 +22,7 @@ from gnssd_tools.node_runner import run_node
 
 
 class ScriptedOperatorNode(Node):
-    """Switches to the recovery mode on the last checkpoint after an INVALID alarm."""
+    """Після тривоги INVALID перемикає на останню контрольну копію карти."""
 
     def __init__(self):
         super().__init__('scripted_operator_node')

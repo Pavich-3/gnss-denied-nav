@@ -1,18 +1,18 @@
-# colcon
+# colcon (збірка)
 build/
 install/
 log/
 
-# recordings and generated maps
+# записи та згенеровані карти
 bags/
 *.db3
 *.mcap
-# saved maps are run outputs (like bags): keeping them out of git lets the
-# run.launch.py clean-tree guard pass after a map was saved
+# збережені карти - результати запусків (як і bag-файли): якщо тримати їх поза git,
+# перевірка чистого дерева в run.launch.py проходить і після збереження карти
 maps/
 
-# evo / evaluation output: intermediate files stay local, the final
-# final tables and figures (results/final/) are committed
+# результати evo / оцінювання: проміжні файли лишаються локально, а фінальні
+# фінальні таблиці та графіки (results/final/) комітяться
 results/*
 !results/final/
 *.zip
@@ -22,7 +22,7 @@ __pycache__/
 *.pyc
 *.egg-info/
 
-# editors
+# редактори
 .vscode/
 .idea/
 *.swp

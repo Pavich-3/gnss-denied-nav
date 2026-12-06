@@ -1,42 +1,31 @@
 #!/usr/bin/env python3
 """
-Final evaluation, stage 1: read every bag of the final series ONCE and keep what the evaluation needs.
+Один раз прочитати кожен bag фінальної серії і зберегти дані, потрібні для оцінювання.
 
-Reading a 15-minute bag takes about a minute (mostly /tf and the IMU), and
-the metrics, the statistics and the figures all need the same data. So this
-script reads each bag once and writes a compact copy:
+Читання bag довге, а метрикам, статистиці й рисункам потрібні ті самі дані, тому
+скрипт записує компактну копію кожного bag:
 
-  results/final_work/runs/<bag>.npz    arrays (all times in seconds of SIMULATION time)
-      gt        t, x, y, yaw                 /ground_truth (world frame = map frame at the start)
-      odom      t, x, y, yaw                 /odom (wheel odometry with noise)
-      base      t, x, y, yaw, cxx, cxy, cyy, cyawyaw   /odometry/filtered + its pose covariance
-      corr      t, x, y, yaw                 TF map -> base_link (corrected estimate)
-      base_recv receive time (wall clock) of every /odometry/filtered message
-      scan      t_stamp, t_received_sim      /scan header stamp, receive time as sim time
-      m2o       t_stamp, t_received_sim      every NEW map -> odom stamp and when it arrived
-  results/final_work/runs/<bag>.json   scalars and events
-      gyro_bias (rad/s), rtf, events of /diagnostics, /correction_valid, /map_manager/events,
-      graph_nodes: vertices (= scans added to the pose graph) in the last
-      /slam_toolbox/graph_visualization message (one sphere per vertex, namespace slam_toolbox)
+  results/final_work/runs/<bag>.npz    масиви (часи в секундах симуляційного часу)
+      gt        t, x, y, yaw                 /ground_truth (кадр world = кадр map на старті)
+      odom      t, x, y, yaw                 /odom (колісна одометрія із шумом)
+      base      t, x, y, yaw, cxx, cxy, cyy, cyawyaw   /odometry/filtered + коваріація пози
+      corr      t, x, y, yaw                 TF map -> base_link (скоригована оцінка)
+      base_recv час отримання (настінний годинник) кожного повідомлення /odometry/filtered
+      scan      t_stamp, t_received_sim      мітка заголовка /scan, час отримання в sim-часі
+      m2o       t_stamp, t_received_sim      кожна нова мітка map -> odom і час її надходження
+  results/final_work/runs/<bag>.json   скаляри та події
+      gyro_bias (рад/с), rtf, події /diagnostics, /correction_valid, /map_manager/events,
+      graph_nodes (кількість вершин графа поз з /slam_toolbox/graph_visualization)
 
-The corrected estimate is map -> odom composed with odom -> base_link, evaluated
-at the stamps of odom -> base_link, with the rules of tf_to_tum.py: the latest
-sample per stamp is kept, inside a gap > 1 s map -> odom is HELD (slam_toolbox
-re-sends a frozen value while the lidar is off), otherwise it is interpolated.
-Here it is done in 2D (x, y, yaw), vectorised; the robot is planar.
+Скоригована оцінка обчислюється у 2D за правилами tf_to_tum.py: у розриві
+map -> odom > 1 с значення утримується, інакше інтерполюється. Події без
+симуляційної мітки переводяться в sim-час за парами «час отримання -> мітка»
+повідомлень /odometry/filtered. Зміщення гіроскопа - як в estimate_gyro_bias.py.
 
-Event times: /diagnostics, /correction_valid and /map_manager/events carry no
-simulation stamp, so their RECEIVE time (bag time, wall clock) is converted to
-simulation time with the receive-time -> stamp pairs of /odometry/filtered
-(30 Hz, interpolated).
-
-The gyro bias is estimated as in estimate_gyro_bias.py:
-  bias = (integral of w_gyro dt - true heading change) / T.
-
-Run with the Python of evo's venv (rosbags, numpy, scipy; no ROS needed):
+Запуск інтерпретатором Python з venv evo (rosbags, numpy, scipy; ROS не потрібен):
   ~/.venvs/evo/bin/python src/gnssd_tools/scripts/final_extract.py \
       [--jobs 6] [--tag experiments-v1]
-Bags already extracted are skipped (delete the .npz to redo one).
+Уже оброблені bag пропускаються (щоб повторити, видаліть відповідний .npz).
 """
 
 import argparse
@@ -53,7 +42,7 @@ from rosbags.typesys import get_typestore, Stores
 
 REPO = Path(__file__).resolve().parents[3]
 OUT = REPO / 'results' / 'final_work' / 'runs'
-MAX_INTERPOLATION_GAP = 1.0  # s, as in tf_to_tum.py
+MAX_INTERPOLATION_GAP = 1.0  # с, як у tf_to_tum.py
 
 TOPICS = ('/ground_truth', '/odom', '/odometry/filtered', '/tf', '/imu_raw', '/scan',
           '/diagnostics', '/correction_valid', '/map_manager/events',
@@ -73,7 +62,7 @@ def pose_row(t, pose):
 
 
 def latest_per_stamp(samples):
-    """Sort (t, ...) samples by t, keeping the LAST sample of every repeated stamp."""
+    """Відсортувати зразки за часом, лишивши останній на мітку."""
     by_stamp = {}
     for sample in samples:
         by_stamp[sample[0]] = sample
@@ -81,22 +70,15 @@ def latest_per_stamp(samples):
 
 
 def corrected_trajectory(map_odom, odom_base):
-    """
-    Compose map -> odom with odom -> base_link at the odom -> base_link stamps.
-
-    Both inputs are arrays of rows (t, x, y, yaw). map -> odom is interpolated
-    linearly (yaw along the shorter way) except inside gaps longer than
-    MAX_INTERPOLATION_GAP, where its last value is held; stamps outside its
-    recorded span are dropped (no extrapolation), as in tf_to_tum.py.
-    """
+    """Скомпонувати map -> odom і odom -> base_link у траєкторію."""
     t = odom_base[:, 0]
     mt = map_odom[:, 0]
-    keep = (t >= mt[0]) & (t <= mt[-1])
+    keep = (t >= mt[0]) & (t <= mt[-1])  # без екстраполяції, як у tf_to_tum.py
     t, ob = t[keep], odom_base[keep]
     i = np.clip(np.searchsorted(mt, t, side='right') - 1, 0, len(mt) - 1)
     j = np.minimum(i + 1, len(mt) - 1)
     gap = mt[j] - mt[i]
-    w = np.where((gap > 0) & (gap <= MAX_INTERPOLATION_GAP),
+    w = np.where((gap > 0) & (gap <= MAX_INTERPOLATION_GAP),  # довгий розрив: утримати
                  (t - mt[i]) / np.where(gap > 0, gap, 1.0), 0.0)
     mx = map_odom[i, 1] + w * (map_odom[j, 1] - map_odom[i, 1])
     my = map_odom[i, 2] + w * (map_odom[j, 2] - map_odom[i, 2])
@@ -110,7 +92,7 @@ def corrected_trajectory(map_odom, odom_base):
 
 
 def gyro_bias(gyro, gt):
-    """(integral of gyro z - true heading change) / T over the common span."""
+    """Оцінити зміщення нуля гіроскопа за записом."""
     true_t, true_yaw = gt[:, 0], np.unwrap(gt[:, 3])
     start, end = max(gyro[0, 0], true_t[0]), min(gyro[-1, 0], true_t[-1])
     inside = (gyro[:, 0] >= start) & (gyro[:, 0] <= end)
@@ -121,7 +103,7 @@ def gyro_bias(gyro, gt):
 
 
 def extract(bag_name):
-    """Read one bag, write <bag>.npz and <bag>.json; return a short status line."""
+    """Обробити один bag і зберегти результати в npz і json."""
     bag = REPO / 'bags' / bag_name
     out_npz, out_json = OUT / f'{bag_name}.npz', OUT / f'{bag_name}.json'
     if out_npz.exists() and out_json.exists():
@@ -129,10 +111,10 @@ def extract(bag_name):
 
     gt, odom, base, base_recv, gyro, scan = [], [], [], [], [], []
     map_odom, odom_base = [], []
-    m2o_new = []                 # (stamp, receive time) of every new map -> odom stamp
+    m2o_new = []                 # (мітка, час отримання) кожної нової мітки map -> odom
     seen_m2o = set()
-    raw_events = []              # (receive time, kind, data)
-    graph_nodes = None           # vertices in the last graph message
+    raw_events = []              # (час отримання, вид, дані)
+    graph_nodes = None           # кількість вершин в останньому повідомленні графа
     with AnyReader([bag], default_typestore=get_typestore(Stores.ROS2_HUMBLE)) as reader:
         connections = [c for c in reader.connections if c.topic in TOPICS]
         for connection, recv_ns, raw in reader.messages(connections=connections):
@@ -182,7 +164,7 @@ def extract(bag_name):
     base = np.array(sorted(base))
     base_recv = np.sort(np.array(base_recv))
     order = np.argsort(base[:, 0])
-    recv_to_sim = (np.array(base_recv), base[order, 0])   # both increase together
+    recv_to_sim = (np.array(base_recv), base[order, 0])   # обидва зростають разом
 
     def to_sim(recv):
         return float(np.interp(recv, recv_to_sim[0], recv_to_sim[1]))
@@ -199,7 +181,7 @@ def extract(bag_name):
         if kind == 'diag':
             name, level, message = data
             if last_diag.get(name) == level:
-                continue                     # report state CHANGES only
+                continue                     # фіксуємо лише ЗМІНИ стану
             last_diag[name] = level
             events.append({'t': to_sim(recv), 'kind': 'diag', 'name': name,
                            'level': level, 'message': message})
@@ -222,7 +204,7 @@ def extract(bag_name):
 
 
 def final_bags(tag):
-    """Bags of bags/index.csv recorded at the commit of the given git tag."""
+    """Повернути bag-файли, записані на заданому git-тегу."""
     commit = subprocess.run(['git', '-C', str(REPO), 'rev-parse', f'{tag}^{{commit}}'],
                             capture_output=True, text=True, check=True).stdout.strip()
     with open(REPO / 'bags' / 'index.csv') as f:

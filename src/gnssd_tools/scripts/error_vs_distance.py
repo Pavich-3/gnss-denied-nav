@@ -1,36 +1,31 @@
 #!/usr/bin/env python3
 """
-Plot the position error of trajectory estimates against distance.
+Побудувати графіки похибки положення оцінок траєкторії залежно від відстані.
 
-Two panels:
-  left   error vs distance of the robot from the start point, |p_true|
-         (shows whether the error grows the farther the robot goes);
-  right  error vs travelled distance along the true path.
+Ліворуч - похибка залежно від відстані від точки старту |p_true|, праворуч -
+від пройденої відстані вздовж справжнього шляху. Входи - TUM-файли, наприклад з
+`evo_traj bag2 <bag> /ground_truth /odometry/filtered --save_as_tum` і
+`tf_to_tum.py <bag> map base_link corrected.tum`. Оцінка зіставляється з
+еталоном за найближчою міткою (не більше 0.02 с), без вирівнювання.
 
-Inputs are TUM files (timestamp x y z qx qy qz qw), e.g. made with
-`evo_traj bag2 <bag> /ground_truth /odometry/filtered --save_as_tum` and
-`tf_to_tum.py <bag> map base_link corrected.tum`. Every estimate is matched
-to the ground truth by the nearest time stamp (max 0.02 s apart). No
-alignment: all trajectories start at the world origin.
-
-Run with the Python of evo's venv:
+Запуск інтерпретатором Python з venv evo:
   ~/.venvs/evo/bin/python src/gnssd_tools/scripts/error_vs_distance.py
       ground_truth.tum out.png base=odometry_filtered.tum corrected=corrected.tum
-  (one command line)
+  (в один командний рядок)
 """
 
 import argparse
 
 import matplotlib
 matplotlib.use('Agg')
-import matplotlib.pyplot as plt  # noqa: E402  (must come after matplotlib.use)
+import matplotlib.pyplot as plt  # noqa: E402  (лише після matplotlib.use)
 import numpy as np  # noqa: E402
 
-MAX_TIME_DIFFERENCE = 0.02  # s
+MAX_TIME_DIFFERENCE = 0.02  # с
 
 
 def load_tum(path):
-    """Return (times, xy) arrays from a TUM file."""
+    """Прочитати часи та координати xy з TUM-файлу."""
     data = np.loadtxt(path)
     return data[:, 0], data[:, 1:3]
 
@@ -52,8 +47,7 @@ def main():
         label, path = item.split('=', 1)
         est_t, est_xy = load_tum(path)
 
-        # Nearest ground-truth sample for every estimate sample.
-        index = np.clip(np.searchsorted(true_t, est_t), 1, len(true_t) - 1)
+        index = np.clip(np.searchsorted(true_t, est_t), 1, len(true_t) - 1)  # найближчий еталон
         previous_is_closer = (est_t - true_t[index - 1]) < (true_t[index] - est_t)
         index = index - previous_is_closer
         close = np.abs(true_t[index] - est_t) <= MAX_TIME_DIFFERENCE

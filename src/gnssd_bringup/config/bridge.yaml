@@ -1,41 +1,28 @@
-# ros_gz_bridge configuration: which topics cross between Gazebo and ROS 2.
-#
-# The Gazebo-side names are set in the robot URDF (sensor <topic>,
-# DiffDrive <topic>/<odom_topic>, JointStatePublisher <topic>), so both sides
-# use the same names. Frame IDs are set there too (gz_frame_id, DiffDrive
-# frame_id/child_frame_id), so no relay node is needed.
-#
-# Deliberately NOT bridged: the TF topics of DiffDrive and OdometryPublisher.
-# odom -> base_link is published only by the EKF.
+- ros_topic_name: /clock  # ros_gz_bridge: топіки між Gazebo і ROS 2; gz-імена задано в URDF
+  gz_topic_name: /clock  # (sensor <topic>, DiffDrive <topic>/<odom_topic>, JointStatePublisher
+  ros_type_name: rosgraph_msgs/msg/Clock  # <topic>), тож обидва боки мають однакові імена
+  gz_type_name: gz.msgs.Clock  # фрейми теж з URDF (gz_frame_id, DiffDrive frame_id/child_frame_id)
+  direction: GZ_TO_ROS  # -> вузол-ретранслятор не потрібен
 
-- ros_topic_name: /clock
-  gz_topic_name: /clock
-  ros_type_name: rosgraph_msgs/msg/Clock
-  gz_type_name: gz.msgs.Clock
-  direction: GZ_TO_ROS
-
-# Raw lidar; scan_gate_node (stand) relays it to /scan, except during dropout windows.
-- ros_topic_name: /scan_raw
-  gz_topic_name: /scan
+- ros_topic_name: /scan_raw  # сирий лідар; scan_gate_node (стенд) ретранслює його в /scan,
+  gz_topic_name: /scan  # крім вікон втрати даних лідара
   ros_type_name: sensor_msgs/msg/LaserScan
   gz_type_name: gz.msgs.LaserScan
   direction: GZ_TO_ROS
 
-# Raw IMU without covariances; imu_covariance_node republishes it as /imu.
-- ros_topic_name: /imu_raw
+- ros_topic_name: /imu_raw  # сирий IMU без коваріацій; imu_covariance_node -> /imu
   gz_topic_name: /imu
   ros_type_name: sensor_msgs/msg/Imu
   gz_type_name: gz.msgs.IMU
   direction: GZ_TO_ROS
 
-- ros_topic_name: /odom_raw
-  gz_topic_name: /odom_raw
+- ros_topic_name: /odom_raw  # TF-топіки DiffDrive/OdometryPublisher навмисно НЕ передаються:
+  gz_topic_name: /odom_raw  # odom -> base_link публікує лише EKF
   ros_type_name: nav_msgs/msg/Odometry
   gz_type_name: gz.msgs.Odometry
   direction: GZ_TO_ROS
 
-# Exact world pose of the robot, for evaluation only (never fed to the estimators).
-- ros_topic_name: /ground_truth
+- ros_topic_name: /ground_truth  # точна поза робота у світі, лише для оцінювання (не в оцінювачі)
   gz_topic_name: /ground_truth
   ros_type_name: nav_msgs/msg/Odometry
   gz_type_name: gz.msgs.Odometry

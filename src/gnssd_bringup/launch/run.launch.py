@@ -1,24 +1,21 @@
 """
-Run one complete experiment: simulation + route driver + recording.
+Виконати один повний експеримент: симуляція + водій маршруту + запис.
 
-Usage:
+Використання:
   ros2 launch gnssd_bringup run.launch.py scenario:=room_loop seed:=1
   ros2 launch gnssd_bringup run.launch.py scenario:=room_long seed:=1 laps:=10
   ros2 launch gnssd_bringup run.launch.py world:=warehouse scenario:=warehouse_loop seed:=1
   ros2 launch gnssd_bringup run.launch.py scenario:=room_loop seed:=2 gui:=true
-  ros2 launch gnssd_bringup run.launch.py scenario:=room_dropout seed:=1 scan_dropout:="[[140,200]]"
+  ros2 launch gnssd_bringup run.launch.py scenario:=room_dropout seed:=1
+      scan_dropout:="[[140,200]]"
   ros2 launch gnssd_bringup run.launch.py scenario:=room_map seed:=1 save_map_as:=room_s1
-  ros2 launch gnssd_bringup run.launch.py scenario:=room_loc seed:=2 slam_mode:=localization slam_map:=room_s1
+  ros2 launch gnssd_bringup run.launch.py scenario:=room_loc seed:=2
+      slam_mode:=localization slam_map:=room_s1
 
-One `seed` argument feeds the odometry noise, the Gazebo sensor noise and the
-bag name, so the bag's run_info.yaml fully identifies the run. When the route
-driver has finished its laps and exits, everything is shut down and the bag
-is closed.
-
-Reproducibility guard: the run refuses to start if the git repository has
-uncommitted changes, because run_info.yaml could then not say which code
-produced the bag. `allow_dirty:=true` overrides this (for quick tests); the
-choice is recorded in run_info.yaml.
+Аргумент `seed` задає шум одометрії, шум датчиків Gazebo та ім'я запису. Коли водій
+маршруту завершиться, усе зупиняється і запис закривається. Запуск не стартує з
+незакоміченими змінами в git (інакше run_info.yaml не вказав би, який код створив
+запис); `allow_dirty:=true` скасовує перевірку, вибір фіксується в run_info.yaml.
 """
 
 import os
@@ -36,7 +33,7 @@ from launch_ros.actions import Node
 
 
 def repository_root():
-    """Return the git repository that contains this launch file (via the --symlink-install link)."""
+    """Повернути корінь git-репозиторію цього launch-файлу."""
     launch_dir = os.path.dirname(os.path.realpath(__file__))
     result = subprocess.run(['git', 'rev-parse', '--show-toplevel'], cwd=launch_dir,
                             capture_output=True, text=True)
@@ -44,7 +41,7 @@ def repository_root():
 
 
 def uncommitted_changes(repo_dir):
-    """Return the output of `git status --porcelain` (empty string = clean)."""
+    """Повернути незакомічені зміни репозиторію (git status)."""
     result = subprocess.run(['git', 'status', '--porcelain'], cwd=repo_dir,
                             capture_output=True, text=True)
     return result.stdout.strip()
@@ -89,7 +86,7 @@ def launch_setup(context):
             'slam_y': LaunchConfiguration('slam_y'),
             'slam_yaw': LaunchConfiguration('slam_yaw'),
             'checkpoint_on_scan_lost': LaunchConfiguration('checkpoint_on_scan_lost'),
-            'drive': 'false',  # the driver is started below, so we can watch its exit
+            'drive': 'false',  # водій запускається нижче, щоб відстежити його завершення
         }.items(),
     )
 
@@ -103,9 +100,8 @@ def launch_setup(context):
         }.items(),
     )
 
-    # `laps` empty = use the value from route_<world>.yaml.
     driver_parameters = [route_config, {'use_sim_time': True}]
-    if laps:
+    if laps:  # порожній `laps` = значення з route_<world>.yaml
         driver_parameters.append({'laps': int(laps)})
 
     route_driver = Node(
@@ -117,8 +113,7 @@ def launch_setup(context):
 
     shutdown = [LogInfo(msg='Route driver finished, shutting the experiment down'),
                 Shutdown(reason='route finished')]
-    if save_map_as:
-        # FR-11: the "operator" saves the map at the end of the route, then shut down.
+    if save_map_as:  # FR-11: "оператор" зберігає карту в кінці маршруту, потім зупинка
         save = ExecuteProcess(
             cmd=['ros2', 'service', 'call', '/map_manager_node/save_map',
                  'gnssd_interfaces/srv/SaveMap', f'{{name: {save_map_as}}}'],

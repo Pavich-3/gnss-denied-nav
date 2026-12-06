@@ -1,17 +1,14 @@
 #!/usr/bin/env python3
 """
-Convert X window dumps (xwd, e.g. the Nav2 demo RViz screenshots) to PNG.
+Перетворити дампи вікон X (xwd, наприклад знімки RViz) у PNG.
 
-xwd ships with X11 and can capture one window by its title
-(`xwd -name gnssd_nav2_rviz -out shot.xwd`), but nothing on this machine
-converts its format (no ImageMagick). The format is simple: a header of
-big-endian 32-bit fields, the window name, a colour table, then the pixels
-row by row. Only the TrueColor 24/32-bit case of a normal X11 desktop is
-handled.
+xwd знімає одне вікно за заголовком (`xwd -name gnssd_nav2_rviz -out shot.xwd`), але
+на цій машині немає чим конвертувати його формат. Формат простий (заголовок
+big-endian, назва вікна, таблиця кольорів, пікселі); обробляється лише TrueColor 24/32 біт.
 
-Run with the Python of evo's venv (numpy + matplotlib):
+Запуск інтерпретатором Python з venv evo (numpy + matplotlib):
   ~/.venvs/evo/bin/python src/gnssd_tools/scripts/xwd_to_png.py docs/nav2_demo/*.xwd
-Writes <file>.png next to every <file>.xwd.
+Записує <file>.png поряд з кожним <file>.xwd.
 """
 
 import argparse
@@ -20,7 +17,7 @@ import struct
 
 import matplotlib
 matplotlib.use('Agg')
-import matplotlib.pyplot as plt  # noqa: E402  (must come after matplotlib.use)
+import matplotlib.pyplot as plt  # noqa: E402  (лише після matplotlib.use)
 import numpy as np  # noqa: E402
 
 FIELDS = ('header_size', 'file_version', 'pixmap_format', 'pixmap_depth', 'width', 'height',
@@ -28,11 +25,11 @@ FIELDS = ('header_size', 'file_version', 'pixmap_format', 'pixmap_depth', 'width
           'bits_per_pixel', 'bytes_per_line', 'visual_class', 'red_mask', 'green_mask',
           'blue_mask', 'bits_per_rgb', 'colormap_entries', 'ncolors', 'window_width',
           'window_height', 'window_x', 'window_y', 'window_border_width')
-COLOR_ENTRY = 12   # bytes per XWDColor
+COLOR_ENTRY = 12   # байтів на один XWDColor
 
 
 def channel(pixels, mask):
-    """Extract one 8-bit colour channel given its bit mask."""
+    """Виділити один 8-бітний канал кольору за маскою."""
     shift = (mask & -mask).bit_length() - 1
     return ((pixels & mask) >> shift).astype(np.uint8)
 
@@ -48,7 +45,7 @@ def convert(path):
     rows = rows.reshape(height, header['bytes_per_line'])
     step = header['bits_per_pixel'] // 8
     raw = rows[:, :width * step].reshape(height, width, step).astype(np.uint32)
-    if header['byte_order'] == 0:         # LSBFirst
+    if header['byte_order'] == 0:         # LSBFirst (молодший байт першим)
         pixels = sum(raw[:, :, k] << (8 * k) for k in range(step))
     else:
         pixels = sum(raw[:, :, k] << (8 * (step - 1 - k)) for k in range(step))

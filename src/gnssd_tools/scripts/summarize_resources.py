@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-Summarise <bag>/resources.csv: mean and max CPU and RSS per process and for the system.
+Підсумувати <bag>/resources.csv: середні й макс. CPU та RSS для кожного процесу і системи.
 
-"system" is the sum over all logged processes at the same sample time
-(e.g. ekf_filter_node + async_slam_toolbox_node).
-The first sample of each process is skipped: psutil's CPU % needs one
-interval before it is valid.
+"system" - сума за всіма записаними процесами в один момент вибірки
+(наприклад, ekf_filter_node + async_slam_toolbox_node).
+Перший зразок кожного процесу пропускається: CPU % у psutil стає коректним
+лише після одного інтервалу.
 
-Usage:
+Використання:
   python3 src/gnssd_tools/scripts/summarize_resources.py bags/<bag>/resources.csv
 """
 
@@ -31,7 +31,7 @@ def main():
     with open(args.csv_file) as f:
         for row in csv.DictReader(f):
             name = row['process']
-            if name not in seen:   # skip the warm-up sample
+            if name not in seen:   # пропускаємо розігрівний зразок
                 seen.add(name)
                 continue
             core, total, rss = (float(row['cpu_core_pct']), float(row['cpu_total_pct']),

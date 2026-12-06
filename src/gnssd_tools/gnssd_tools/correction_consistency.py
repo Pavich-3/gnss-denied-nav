@@ -1,37 +1,29 @@
 """
-Consistency check of the correction layer (no ROS inside; used by sensor_monitor_node).
+Перевірка узгодженості корекції коригувального шару (без ROS; використовує sensor_monitor_node).
 
-What it detects. slam_toolbox corrects the base layer through the transform
-map -> odom. A legitimate correction (scan matching, loop closure) only
-removes the drift the base layer has accumulated, so map -> odom changes by
-small amounts: in all recorded runs at most 0.67 deg of heading
-per update. A wrong correction - e.g. the first scan after a long lidar
-outage registered at the wrong angle - rotates map -> odom by
-15-40 deg at once. After that the whole corrected estimate is wrong.
+Що виявляє. slam_toolbox коригує базовий шар через перетворення map -> odom.
+Правомірна корекція (зіставлення сканів, замикання циклу) лише усуває дрейф
+базового шару, тому map -> odom змінюється мало. Хибна корекція - наприклад,
+перший скан після тривалої втрати даних лідара, зареєстрований під хибним
+кутом - повертає map -> odom одразу на десятки градусів, і вся скоригована
+оцінка стає хибною.
 
-The test (heading only):
-    change   = |yaw(map->odom now) - yaw(reference)|
+Критерій (лише курс):
+    change   = |yaw(map->odom зараз) - yaw(reference)|
     allowed  = floor + k * sigma_drift * dt
-    INVALID if change > allowed
-where `reference` is the last ACCEPTED map->odom state at least `window`
-seconds old (or the last accepted one if updates stopped, e.g. during an
-outage), dt the time between the two, and sigma_drift the heading drift rate
-the base layer can have (the gyro bias of the sensor model, rad/s). The
-heading drift of the base layer is what a correction legitimately removes, so
-it bounds a legitimate heading correction; `floor` covers scan-matching
-quantisation (0.2 deg steps) and loop closures.
+    INVALID, якщо change > allowed
+де `reference` - останній прийнятий стан map->odom, старший щонайменше за
+`window` секунд (або останній прийнятий, якщо оновлення припинилися), dt - час
+між ними, sigma_drift - можлива швидкість дрейфу курсу базового шару (зміщення
+нуля гіроскопа, рад/с), `floor` покриває квантування зіставлення сканів і
+замикання циклів.
 
-Why not the EKF covariance: with the default (untuned) process noise the EKF
-yaw sigma grows by ~4.4 deg per 0.1 s and by ~154 deg during a 120 s outage
-(offline analysis) - far above any real correction, so it could never fire.
-Why not translation: the shift of the corrected position caused by a wrong
-heading at the first update is small (0.09-0.36 m) and overlaps with
-legitimate corrections (up to 0.15 m); it is reported, not tested.
+Коваріація EKF для цього не підходить: сигма курсу зростає набагато швидше за
+будь-яку реальну корекцію. Зсув позиції теж не перевіряється, бо він
+перекривається з правомірними корекціями; його лише повідомляють.
 
-States: VALID -> INVALID (latched). Once a wrong correction has entered
-slam_toolbox's graph, the map and every later correction are built on it, so
-the estimate does not become right again by itself; only the operator
-(after e.g. restarting the mapping) clears the state with reset().
+Стани: VALID -> INVALID (фіксується). Хибна корекція вже потрапила в граф
+slam_toolbox, тож оцінка сама не виправиться; стан скидає лише оператор через reset().
 """
 
 import math
@@ -41,57 +33,52 @@ INVALID = 'INVALID'
 
 
 def wrap_angle(angle):
-    """Wrap an angle into (-pi, pi]."""
+    """Звести кут до інтервалу (-pi, pi]."""
     return math.atan2(math.sin(angle), math.cos(angle))
 
 
 class CorrectionConsistencyCheck:
-    """Decides whether the stream of map -> odom updates is still plausible."""
+    """Вирішує, чи потік оновлень map -> odom досі правдоподібний."""
 
     def __init__(self, k, floor_deg, drift_sigma, window):
         self.k = k
         self.floor = math.radians(floor_deg)
-        self.drift_sigma = drift_sigma      # rad/s
-        self.window = window                # s
+        self.drift_sigma = drift_sigma      # рад/с
+        self.window = window                # с
 
         self.state = VALID
-        self.accepted = []                  # (t, yaw) of accepted updates, newest last
+        self.accepted = []                  # (t, yaw) прийнятих оновлень, найновіше останнє
         self.last_update_time = None
-        self.alarm = None                   # details of the update that made it INVALID
-        self.largest_ratio = 0.0            # largest change / allowed seen while VALID
+        self.alarm = None                   # деталі оновлення, що зробило корекцію INVALID
+        self.largest_ratio = 0.0            # найбільше change / allowed, поки VALID
 
     def allowed_change(self, dt):
-        """Largest heading change (rad) explainable after dt seconds of base-layer drift."""
+        """Повернути допустиму зміну курсу (рад) за dt секунд."""
         return self.floor + self.k * self.drift_sigma * dt
 
     def add_update(self, t, yaw):
-        """
-        Register one NEW map -> odom update (time stamp t in s, heading in rad).
-
-        Returns a dict describing the alarm if this update makes the check
-        INVALID, otherwise None. Repeated stamps must be filtered by the caller.
-        """
+        """Зареєструвати нове оновлення map -> odom; повернути тривогу або None."""
         if self.last_update_time is not None:
             if t == self.last_update_time:
-                return None                 # the same update re-sent
+                return None                 # те саме оновлення надіслано повторно
             if t < self.last_update_time:
-                self.accepted.clear()       # clock went back (simulation reset)
+                self.accepted.clear()       # годинник пішов назад (скидання симуляції)
         gap = None if self.last_update_time is None else t - self.last_update_time
         self.last_update_time = t
 
         if self.state == INVALID:
-            return None
-        if not self.accepted:               # first update (or after a reset)
+            return None  # INVALID не знімається сам, лише скиданням
+        if not self.accepted:               # перше оновлення (або після скидання)
             self.accepted.append((t, yaw))
             return None
 
-        reference_time, reference_yaw = self.reference(t)
+        reference_time, reference_yaw = self.reference(t)  # прийнята щонайменше window с тому
         dt = t - reference_time
-        change = abs(wrap_angle(yaw - reference_yaw))
-        allowed = self.allowed_change(dt)
+        change = abs(wrap_angle(yaw - reference_yaw))  # зміна курсу map -> odom
+        allowed = self.allowed_change(dt)  # поріг + k·σ·dt
 
         if change > allowed:
-            self.state = INVALID
+            self.state = INVALID  # хибна корекція
             self.alarm = {
                 'time': t,
                 'heading_change_deg': math.degrees(change),
@@ -102,19 +89,18 @@ class CorrectionConsistencyCheck:
             return self.alarm
 
         self.largest_ratio = max(self.largest_ratio, change / allowed)
-        self.accepted.append((t, yaw))
-        # Keep only what the window needs (plus one older reference).
+        self.accepted.append((t, yaw))  # корекцію прийнято
         while len(self.accepted) > 2 and t - self.accepted[1][0] >= self.window:
-            self.accepted.pop(0)
+            self.accepted.pop(0)  # лишити потрібне вікну (+ одну старішу опорну точку)
         return None
 
     def reference(self, t):
-        """Return the newest accepted state at least `window` old, else the oldest kept."""
+        """Повернути опорний стан: найновіший прийнятий, старший за window."""
         candidates = [entry for entry in self.accepted if t - entry[0] >= self.window]
         return candidates[-1] if candidates else self.accepted[0]
 
     def reset(self):
-        """Operator reset: accept the current map -> odom as the new reference."""
+        """Прийняти поточне map -> odom як нову опорну точку."""
         self.state = VALID
         self.alarm = None
         self.accepted.clear()

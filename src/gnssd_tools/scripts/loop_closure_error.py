@@ -1,34 +1,25 @@
 #!/usr/bin/env python3
 """
-NFR-3: the loop-closure error of an estimate (threshold in the thesis: < 0.1 m).
+NFR-3: похибка замикання циклу оцінки (поріг у дипломній роботі: < 0.1 м).
 
-Thesis wording: "the difference between the estimate at the return to a
-visited point and the estimate there at the first pass". Implemented as:
+Похибка - різниця між оцінкою при поверненні у відвідану точку та оцінкою в ній
+під час першого проходу. Повторне відвідування - зразок t2, справжнє положення якого
+ближче за REVISIT_RADIUS до справжнього положення в ранішій момент t1, де
+t2 - t1 >= MIN_GAP. Момент t1 береться з першого проходу біля цієї точки (найраніша
+група кандидатів), у зразку, найближчому до справжнього положення в t2:
 
-  A REVISIT is a sample t2 whose TRUE position comes within REVISIT_RADIUS
-  (0.10 m) of the true position at an earlier time t1 with t2 - t1 >= MIN_GAP
-  (30 s; this excludes simply driving on). For t2, t1 is taken from the FIRST
-  pass near that point (the earliest group of such earlier samples, split
-  where consecutive candidates are more than MIN_GAP apart), at its sample
-  closest to the true position at t2. The error at t2 is
+    e(t2) = | (p_est(t2) - p_est(t1)) - (p_true(t2) - p_true(t1)) |
 
-      e(t2) = | (p_est(t2) - p_est(t1)) - (p_true(t2) - p_true(t1)) |
+Стале зміщення оцінки скорочується, враховується лише дрейф між проходами;
+справжнє зміщення віднімається, тож точно потрапляти в точку не потрібно.
 
-  i.e. how much the ESTIMATED displacement between the two visits differs from
-  the TRUE one. A constant offset of the estimate cancels; only the drift
-  accumulated between the first pass and the return counts. The true
-  displacement (up to 0.1 m) is subtracted, so the robot need not hit the
-  point exactly.
+Для кожного запуску виводиться e при фінальному поверненні на старт (t2 - останній
+зразок), а також максимум і середнє e за всіма повторними відвідуваннями.
+Положення передискретизуються з частотою SAMPLE_RATE у моменти еталона, оцінка
+інтерполюється до них (без вирівнювання).
 
-Reported per run: e at the FINAL return to the start (t2 = the last sample
-of the run, t1 on the first pass at the start - every route of the series
-ends where it starts), and the maximum and mean of e over all revisits.
-
-Positions are resampled at SAMPLE_RATE (5 Hz) on the ground-truth times,
-the estimate interpolated to them (no alignment, same frame from t = 0).
-
-Library use (final_metrics.py):  loop_errors(true_txy, est_txy) -> dict
-Command line, with TUM files (e.g. from tf_to_tum.py / evo_traj --save_as_tum):
+Використання як бібліотеки (final_metrics.py):  loop_errors(true_txy, est_txy) -> dict
+Командний рядок, з TUM-файлами (наприклад, з tf_to_tum.py / evo_traj --save_as_tum):
   ~/.venvs/evo/bin/python src/gnssd_tools/scripts/loop_closure_error.py ground_truth.tum est.tum
 """
 
@@ -37,13 +28,13 @@ import argparse
 import numpy as np
 from scipy.spatial import cKDTree
 
-REVISIT_RADIUS = 0.10   # m
-MIN_GAP = 30.0          # s
-SAMPLE_RATE = 5.0       # Hz
+REVISIT_RADIUS = 0.10   # м
+MIN_GAP = 30.0          # с
+SAMPLE_RATE = 5.0       # Гц
 
 
 def resample(true_txy, est_txy):
-    """Resample to common 5 Hz times inside both spans; return times, true and estimated (x, y)."""
+    """Передискретизувати траєкторії на спільні моменти 5 Гц."""
     start = max(true_txy[0, 0], est_txy[0, 0])
     end = min(true_txy[-1, 0], est_txy[-1, 0])
     t = np.arange(start, end, 1.0 / SAMPLE_RATE)
@@ -53,7 +44,7 @@ def resample(true_txy, est_txy):
 
 
 def first_pass_partner(t, true, i2, candidates):
-    """Index t1 on the first pass among the earlier candidates of sample i2."""
+    """Знайти відповідну точку першого проходу для зразка."""
     candidates = np.sort(candidates)
     split = np.nonzero(np.diff(t[candidates]) > MIN_GAP)[0]
     first = candidates[:split[0] + 1] if len(split) else candidates
@@ -62,27 +53,21 @@ def first_pass_partner(t, true, i2, candidates):
 
 
 def loop_errors(true_txy, est_txy):
-    """
-    Loop-closure errors of one estimate.
-
-    true_txy, est_txy: arrays of rows (t, x, y). Returns a dict with
-    e_final (None if the run does not end near its start), e_max, e_mean,
-    revisits (number of revisit samples) and the arrays t2, e.
-    """
-    t, true, est = resample(true_txy, est_txy)
+    """Обчислити похибки замикання циклу однієї оцінки."""
+    t, true, est = resample(true_txy, est_txy)  # спільні моменти часу, 5 Гц
     tree = cKDTree(true)
     t2_list, e_list = [], []
-    for i2, neighbours in enumerate(tree.query_ball_point(true, REVISIT_RADIUS)):
-        earlier = [i1 for i1 in neighbours if t[i2] - t[i1] >= MIN_GAP]
+    for i2, neighbours in enumerate(tree.query_ball_point(true, REVISIT_RADIUS)):  # до 0,1 м
+        earlier = [i1 for i1 in neighbours if t[i2] - t[i1] >= MIN_GAP]  # ≥ 30 с тому
         if not earlier:
             continue
-        i1 = first_pass_partner(t, true, i2, np.array(earlier))
-        error = (est[i2] - est[i1]) - (true[i2] - true[i1])
+        i1 = first_pass_partner(t, true, i2, np.array(earlier))  # точка першого проходження
+        error = (est[i2] - est[i1]) - (true[i2] - true[i1])  # оцінене - справжнє переміщення
         t2_list.append(t[i2])
         e_list.append(float(np.hypot(*error)))
     e = np.array(e_list)
     t2 = np.array(t2_list)
-    e_final = float(e[-1]) if len(e) and t2[-1] == t[-1] else None
+    e_final = float(e[-1]) if len(e) and t2[-1] == t[-1] else None  # повернення на старт
     return {'e_final': e_final,
             'e_max': float(e.max()) if len(e) else None,
             'e_mean': float(e.mean()) if len(e) else None,

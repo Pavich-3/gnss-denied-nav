@@ -1,25 +1,19 @@
 """
-NFR-9: Nav2 as an EXTERNAL consumer of the localization system.
+Nav2 як зовнішній споживач системи локалізації (NFR-9).
 
-Starts, in one recorded run:
-  sim.launch.py      the system and the stand, the system in LOCALIZATION mode on a saved map
-                     (map_manager_node startup_mode localization, start at the origin);
-                     no route driver - Nav2 drives through /cmd_vel
-  record.launch.py   rosbag2 + run_info.yaml etc. (scenario nav2_<world>)
-  navigation_launch.py of nav2_bringup 1.1.20 with config/nav2_params.yaml:
-                     planner, controller, smoother, behaviors, bt_navigator, waypoint follower,
-                     velocity smoother - NO amcl, NO map_server (localization and the map come
-                     from the system)
-  rviz2              rviz/nav2_<world>.rviz (nav2_default_view.rviz with the robot model on,
-                     no AMCL display, whole world in view), window title gnssd_nav2_rviz
-                     (for the screenshots)
-  nav2_goal_sender_node (stand)  sends config/nav2_goals_<world>.yaml one after another and
-                     writes docs/nav2_demo/goals_<world>.yaml and the RViz screenshots
-                     docs/nav2_demo/rviz_<world>_goal<k>.xwd; when it exits, everything shuts down.
+Запускає в одному записаному запуску:
+  sim.launch.py      систему і стенд; система в режимі локалізації на збереженій карті,
+                     без водія маршруту (Nav2 керує через /cmd_vel)
+  record.launch.py   rosbag2 + run_info.yaml тощо (сценарій nav2_<world>)
+  navigation_launch.py з nav2_bringup (config/nav2_params.yaml), без amcl і map_server
+  rviz2              rviz/nav2_<world>.rviz, заголовок вікна gnssd_nav2_rviz (для знімків)
+  nav2_goal_sender_node (стенд)  надсилає цілі з config/nav2_goals_<world>.yaml по черзі
+                     і пише docs/nav2_demo/goals_<world>.yaml та знімки RViz; після нього
+                     зупиняється все.
 
-Like run.launch.py it refuses to run with uncommitted changes (allow_dirty:=true overrides).
+Як і run.launch.py, не стартує з незакоміченими змінами (allow_dirty:=true скасовує це).
 
-Usage:
+Використання:
   ros2 launch gnssd_bringup nav2_demo.launch.py world:=room
   ros2 launch gnssd_bringup nav2_demo.launch.py world:=warehouse
 """
@@ -37,12 +31,12 @@ from launch.logging import get_logger
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-DEFAULT_MAP = {'room': 'final_room_s1', 'warehouse': 'final_wh_s1'}  # saved by the final series
-NAV2_START_DELAY = 15.0   # s (wall): slam_toolbox has loaded the map and publishes map -> odom
+DEFAULT_MAP = {'room': 'final_room_s1', 'warehouse': 'final_wh_s1'}  # збережені на кроці 7
+NAV2_START_DELAY = 15.0   # с (реальний час): slam_toolbox завантажив карту і публікує map -> odom
 
 
 def repository_root():
-    """Return the git repository that contains this launch file (via the symlink install)."""
+    """Повернути корінь git-репозиторію цього launch-файлу."""
     launch_dir = os.path.dirname(os.path.realpath(__file__))
     result = subprocess.run(['git', 'rev-parse', '--show-toplevel'], cwd=launch_dir,
                             capture_output=True, text=True)
@@ -50,7 +44,7 @@ def repository_root():
 
 
 def uncommitted_changes(repo_dir):
-    """Return the output of `git status --porcelain` (empty string = clean)."""
+    """Повернути незакомічені зміни репозиторію (git status)."""
     result = subprocess.run(['git', 'status', '--porcelain'], cwd=repo_dir,
                             capture_output=True, text=True)
     return result.stdout.strip()

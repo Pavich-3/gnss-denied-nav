@@ -1,39 +1,14 @@
-# Nav2 parameters for the NFR-9 demonstration: Nav2 as an EXTERNAL consumer of the
-# localization system. NOT part of the system; the system configuration is unchanged.
-#
-# Copy of nav2_bringup 1.1.20 (Humble) params/nav2_params.yaml with only the lines marked
-# "CHANGED". Only navigation_launch.py is started (planner, controller, smoother, behaviors,
-# bt_navigator, waypoint_follower, velocity_smoother): NO amcl and NO map_server - their
-# sections below are unused. Nav2 gets the map from the system's /map (slam_toolbox), map -> odom
-# from slam_toolbox and odom -> base_link from the EKF.
-#
-# CHANGED, and why:
-#   bt_navigator.odom_topic        /odom -> /odometry/filtered
-#   controller_server.odom_topic   (implicit "odom") -> /odometry/filtered
-#   velocity_smoother.odom_topic   "odom" -> /odometry/filtered
-#       In this project /odom is the NOISY wheel odometry of the stand (odom_noise_node, input
-#       of the EKF); the system's odometry output is /odometry/filtered (base layer). The
-#       velocity smoother runs OPEN_LOOP and does not read it; set anyway so no Nav2 node
-#       points at the stand's raw odometry.
-#   local_costmap.footprint, global_costmap.footprint   (robot_radius 0.22) ->
-#       "[[0.10, 0.1425], [0.10, -0.1425], [-0.18, -0.1425], [-0.18, 0.1425]]"
-#       The robot's real outline in base_link (robot_params.xacro): chassis 0.28 x 0.22 m
-#       shifted -0.04 m in x -> x from -0.18 to 0.10 m; wheels (radius 0.035, width 0.025)
-#       reach |y| = 0.26/2 + 0.0125 = 0.1425 m. A rectangle around both.
-# Everything else (DWB controller, NavFn planner, speeds 0.26 m/s / 1.0 rad/s, inflation 0.55 m,
-# costmaps from /scan, map topic "map", frames map / odom / base_link) is the package default.
-
-amcl:
-  ros__parameters:
-    use_sim_time: True
-    alpha1: 0.2
-    alpha2: 0.2
-    alpha3: 0.2
-    alpha4: 0.2
-    alpha5: 0.2
-    base_frame_id: "base_footprint"
-    beam_skip_distance: 0.5
-    beam_skip_error_threshold: 0.9
+amcl:  # Nav2 для демонстрації NFR-9: ЗОВНІШНІЙ споживач системи, НЕ її частина
+  ros__parameters:  # копія params/nav2_params.yaml з nav2_bringup 1.1.20 (Humble)
+    use_sim_time: True  # змінено лише рядки "ЗМІНЕНО"; конфігурацію системи не змінено
+    alpha1: 0.2  # секції amcl і map_server не використовуються: запускається лише
+    alpha2: 0.2  # navigation_launch.py (planner, controller, smoother, behaviors,
+    alpha3: 0.2  # bt_navigator, waypoint_follower, velocity_smoother), БЕЗ amcl і map_server
+    alpha4: 0.2  # Nav2 бере /map системи (slam_toolbox), map -> odom від slam_toolbox,
+    alpha5: 0.2  # odom -> base_link від EKF
+    base_frame_id: "base_footprint"  # решта - типові значення пакета: DWB, NavFn,
+    beam_skip_distance: 0.5  # 0.26 м/с / 1.0 рад/с, inflation 0.55 м, костмапи з /scan,
+    beam_skip_error_threshold: 0.9  # топік карти "map", фрейми map / odom / base_link
     beam_skip_threshold: 0.3
     do_beamskip: false
     global_frame_id: "map"
@@ -69,15 +44,11 @@ bt_navigator:
     use_sim_time: True
     global_frame: map
     robot_base_frame: base_link
-    odom_topic: /odometry/filtered  # CHANGED (/odom): the system's base layer, see header
-    bt_loop_duration: 10
-    default_server_timeout: 20
-    wait_for_service_timeout: 1000
-    # 'default_nav_through_poses_bt_xml' and 'default_nav_to_pose_bt_xml' are use defaults:
-    # nav2_bt_navigator/navigate_to_pose_w_replanning_and_recovery.xml
-    # nav2_bt_navigator/navigate_through_poses_w_replanning_and_recovery.xml
-    # They can be set here or via a RewrittenYaml remap from a parent launch file to Nav2.
-    plugin_lib_names:
+    odom_topic: /odometry/filtered  # ЗМІНЕНО (/odom): /odom тут - ЗАШУМЛЕНА колісна одометрія
+    bt_loop_duration: 10  # стенда (odom_noise_node, вхід EKF); вихід системи - /odometry/filtered
+    default_server_timeout: 20  # default_nav_to_pose_bt_xml / default_nav_through_poses_bt_xml:
+    wait_for_service_timeout: 1000  # типові nav2_bt_navigator/*_w_replanning_and_recovery.xml;
+    plugin_lib_names:  # xml можна задати тут або через RewrittenYaml з батьківського launch-файлу
       - nav2_compute_path_to_pose_action_bt_node
       - nav2_compute_path_through_poses_action_bt_node
       - nav2_smooth_path_action_bt_node
@@ -137,34 +108,26 @@ bt_navigator_navigate_to_pose_rclcpp_node:
 controller_server:
   ros__parameters:
     use_sim_time: True
-    odom_topic: /odometry/filtered  # CHANGED (implicit default "odom"), see header
+    odom_topic: /odometry/filtered  # ЗМІНЕНО (неявне "odom"): базовий шар замість /odom стенда
     controller_frequency: 20.0
     min_x_velocity_threshold: 0.001
     min_y_velocity_threshold: 0.5
     min_theta_velocity_threshold: 0.001
     failure_tolerance: 0.3
     progress_checker_plugin: "progress_checker"
-    goal_checker_plugins: ["general_goal_checker"] # "precise_goal_checker"
+    goal_checker_plugins: ["general_goal_checker"]  # альтернатива: "precise_goal_checker"
     controller_plugins: ["FollowPath"]
 
-    # Progress checker parameters
-    progress_checker:
+    progress_checker:  # параметри перевірки прогресу
       plugin: "nav2_controller::SimpleProgressChecker"
       required_movement_radius: 0.5
       movement_time_allowance: 10.0
-    # Goal checker parameters
-    #precise_goal_checker:
-    #  plugin: "nav2_controller::SimpleGoalChecker"
-    #  xy_goal_tolerance: 0.25
-    #  yaw_goal_tolerance: 0.25
-    #  stateful: True
-    general_goal_checker:
-      stateful: True
+    general_goal_checker:  # перевірка цілі; закоментований у пакеті precise_goal_checker:
+      stateful: True  # SimpleGoalChecker, xy/yaw_goal_tolerance 0.25, stateful True
       plugin: "nav2_controller::SimpleGoalChecker"
       xy_goal_tolerance: 0.25
       yaw_goal_tolerance: 0.25
-    # DWB parameters
-    FollowPath:
+    FollowPath:  # параметри DWB
       plugin: "dwb_core::DWBLocalPlanner"
       debug_trajectory_details: True
       min_vel_x: 0.0
@@ -175,10 +138,8 @@ controller_server:
       min_speed_xy: 0.0
       max_speed_xy: 0.26
       min_speed_theta: 0.0
-      # Add high threshold velocity for turtlebot 3 issue.
-      # https://github.com/ROBOTIS-GIT/turtlebot3_simulations/issues/75
-      acc_lim_x: 2.5
-      acc_lim_y: 0.0
+      acc_lim_x: 2.5  # високий поріг через проблему turtlebot 3:
+      acc_lim_y: 0.0  # https://github.com/ROBOTIS-GIT/turtlebot3_simulations/issues/75
       acc_lim_theta: 3.2
       decel_lim_x: -2.5
       decel_lim_y: 0.0
@@ -194,7 +155,8 @@ controller_server:
       trans_stopped_velocity: 0.25
       short_circuit_trajectory_evaluation: True
       stateful: True
-      critics: ["RotateToGoal", "Oscillation", "BaseObstacle", "GoalAlign", "PathAlign", "PathDist", "GoalDist"]
+      critics: ["RotateToGoal", "Oscillation", "BaseObstacle", "GoalAlign",
+                "PathAlign", "PathDist", "GoalDist"]
       BaseObstacle.scale: 0.02
       PathAlign.scale: 32.0
       PathAlign.forward_point_distance: 0.1
@@ -215,10 +177,10 @@ local_costmap:
       robot_base_frame: base_link
       use_sim_time: True
       rolling_window: true
-      width: 3
-      height: 3
-      resolution: 0.05
-      footprint: "[[0.10, 0.1425], [0.10, -0.1425], [-0.18, -0.1425], [-0.18, 0.1425]]"  # CHANGED (robot_radius 0.22)
+      width: 3  # footprint нижче ЗМІНЕНО (було robot_radius 0.22): реальний контур
+      height: 3  # робота в base_link (robot_params.xacro), прямокутник навколо шасі й коліс:
+      resolution: 0.05  # x -0.18..0.10 м, |y| <= 0.1425 м
+      footprint: "[[0.10, 0.1425], [0.10, -0.1425], [-0.18, -0.1425], [-0.18, 0.1425]]"  # ЗМІНЕНО
       plugins: ["voxel_layer", "inflation_layer"]
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
@@ -257,8 +219,8 @@ global_costmap:
       global_frame: map
       robot_base_frame: base_link
       use_sim_time: True
-      footprint: "[[0.10, 0.1425], [0.10, -0.1425], [-0.18, -0.1425], [-0.18, 0.1425]]"  # CHANGED (robot_radius 0.22)
-      resolution: 0.05
+      footprint: "[[0.10, 0.1425], [0.10, -0.1425], [-0.18, -0.1425], [-0.18, 0.1425]]"  # ЗМІНЕНО
+      resolution: 0.05  # footprint - ЗМІНЕНО (було robot_radius 0.22): контур як у local_costmap
       track_unknown_space: true
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
       obstacle_layer:
@@ -285,11 +247,9 @@ global_costmap:
       always_send_full_costmap: True
 
 map_server:
-  ros__parameters:
-    use_sim_time: True
-    # Overridden in launch by the "map" launch configuration or provided default value.
-    # To use in yaml, remove the default "map" value in the tb3_simulation_launch.py file & provide full path to map below.
-    yaml_filename: ""
+  ros__parameters:  # yaml_filename перевизначається в launch конфігурацією "map"
+    use_sim_time: True  # або наданим типовим значенням; щоб задати його тут, приберіть
+    yaml_filename: ""  # типове "map" у tb3_simulation_launch.py і вкажіть повний шлях до карти
 
 map_saver:
   ros__parameters:
@@ -370,7 +330,7 @@ velocity_smoother:
     min_velocity: [-0.26, 0.0, -1.0]
     max_accel: [2.5, 0.0, 3.2]
     max_decel: [-2.5, 0.0, -3.2]
-    odom_topic: /odometry/filtered  # CHANGED ("odom"); unused with OPEN_LOOP, see header
-    odom_duration: 0.1
+    odom_topic: /odometry/filtered  # ЗМІНЕНО ("odom"): з OPEN_LOOP не читається, але задано, щоб
+    odom_duration: 0.1  # жоден вузол Nav2 не вказував на сиру одометрію стенда /odom
     deadband_velocity: [0.0, 0.0, 0.0]
     velocity_timeout: 1.0

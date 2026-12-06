@@ -1,20 +1,18 @@
 """
-Run info writer: stores everything that identifies a recorded run.
+Записувач інформації про запуск: зберігає все, що ідентифікує записаний запуск.
 
-Started by record.launch.py next to `ros2 bag record`. It writes
-<bag folder>/run_info.yaml with
+Запускається з record.launch.py поруч із `ros2 bag record` і записує
+<тека бега>/run_info.yaml:
 
-* world, scenario name and seed (the same seed is given to `gz sim --seed`, so it
-  also fixes the Gazebo sensor noise, e.g. the gyro bias);
-* the odometry noise parameters that odom_noise_node ACTUALLY used, including
-  the scale errors it drew at start-up (read from the node's parameters);
-* the number of laps and the driving parameters of route_driver_node
-  (speed, turn-rate limit, look-ahead; added in experiments-v1.1 for the
-  speed experiment) and the lidar dropout windows of scan_gate_node;
-* the git commit of the repository (with "-dirty" if there are uncommitted
-  changes), whether that was allowed, and the Gazebo Sim version.
+* світ, сценарій і початкове значення генератора (воно ж передається в
+  `gz sim --seed`, тож фіксує й шум сенсорів Gazebo);
+* параметри шуму одометрії, фактично використані odom_noise_node (разом із
+  вибраними під час старту похибками масштабу);
+* кількість кіл і параметри руху route_driver_node, вікна втрати даних
+  лідара scan_gate_node;
+* git-коміт репозиторію (з "-dirty" за незакомічених змін) і версію Gazebo Sim.
 
-With this file any run can be repeated exactly. The node exits after writing.
+Після запису вузол завершується.
 """
 
 import os
@@ -49,7 +47,7 @@ NOISE_PARAMETERS = [
 
 
 def command_output(command, cwd=None):
-    """Run a shell command and return its stripped output, or 'unknown' on failure."""
+    """Виконати команду; повернути її вивід або 'unknown'."""
     try:
         return subprocess.run(command, cwd=cwd, capture_output=True, text=True,
                               timeout=10, check=True).stdout.strip()
@@ -65,13 +63,13 @@ def git_commit(repo_dir):
 
 
 def gz_sim_version():
-    # `gz sim --version` prints e.g. "Gazebo Sim, version 8.15.0" plus copyright lines.
+    """Повернути версію Gazebo Sim."""
     first_line = command_output(['gz', 'sim', '--version']).splitlines()[0:1]
     return first_line[0].split('version')[-1].strip() if first_line else 'unknown'
 
 
 class RunInfoWriterNode(Node):
-    """Collects run information once and writes it to a YAML file."""
+    """Один раз збирає інформацію про запуск і записує її у файл YAML."""
 
     def __init__(self):
         super().__init__('run_info_writer_node')
@@ -84,7 +82,7 @@ class RunInfoWriterNode(Node):
         self.timeout = self.declare_parameter('timeout', 30.0).value
 
     def read_parameters(self, node_name, names):
-        """Ask another node for some of its parameters; return a dict, or None if no answer."""
+        """Прочитати параметри іншого вузла; повернути dict або None."""
         client = self.create_client(GetParameters, f'/{node_name}/get_parameters')
         if not client.wait_for_service(timeout_sec=self.timeout):
             self.get_logger().warning(f'{node_name} did not answer; its parameters are not stored')
@@ -97,6 +95,7 @@ class RunInfoWriterNode(Node):
                 for name, value in zip(names, future.result().values)}
 
     def write(self):
+        """Зібрати інформацію і записати run_info.yaml."""
         noise = self.read_parameters(NOISE_NODE, NOISE_PARAMETERS)
         driver = self.read_parameters(DRIVER_NODE, ['laps', 'linear_speed', 'max_angular_speed',
                                                     'lookahead_distance'])
@@ -121,10 +120,7 @@ class RunInfoWriterNode(Node):
             'allow_dirty': self.allow_dirty,
             'gz_sim_version': gz_sim_version(),
         }
-        # The bag folder is created by `ros2 bag record`, which refuses to
-        # record into a folder that already exists. So we never create it
-        # ourselves; we wait until the recorder has done it.
-        bag_folder = os.path.dirname(self.output_file)
+        bag_folder = os.path.dirname(self.output_file)  # створює рекордер, не цей вузол
         deadline = time.monotonic() + self.timeout
         while not os.path.isdir(bag_folder):
             if time.monotonic() > deadline:
@@ -138,8 +134,7 @@ class RunInfoWriterNode(Node):
 
 
 def main():
-    # Same clean-shutdown setup as node_runner.run_node (see its docstring).
-    # The node runs once and exits; a signal just stops it early.
+    """Записати інформацію про запуск і завершитися."""
     init_with_stop_flag()
     node = RunInfoWriterNode()
     try:

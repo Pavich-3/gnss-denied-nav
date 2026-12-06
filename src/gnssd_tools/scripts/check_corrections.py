@@ -1,18 +1,14 @@
 #!/usr/bin/env python3
 """
-Replay the correction consistency check on recorded bags (offline validation).
+Відтворити перевірку узгодженості корекції на записаних bag (офлайн-валідація).
 
-For every bag: reads the map -> odom updates from /tf (one per new stamp),
-feeds them to CorrectionConsistencyCheck with the given parameters and prints
-  * the alarms (sim time, heading change vs allowed, the gap before the update);
-  * the largest heading change accepted as normal and the threshold at that
-    moment (their ratio is the margin to a false alarm).
-Bags without map -> odom (no correction layer) are skipped.
+Для кожного bag читає оновлення map -> odom з /tf, подає їх у
+CorrectionConsistencyCheck і виводить тривоги (sim-час, зміна курсу і допустима
+зміна, розрив перед оновленням) та найбільшу прийняту зміну курсу разом із порогом
+у той момент (запас до хибної тривоги). Bag без map -> odom пропускаються.
+Швидкість дрейфу за замовчуванням - зміщення нуля гіроскопа з robot_params.xacro.
 
-The drift rate defaults to the gyro bias of the sensor model, read from
-robot_params.xacro (static and dynamic bias combined), like the live node.
-
-Run with the Python of evo's venv (rosbags):
+Запуск інтерпретатором Python з venv evo (rosbags):
   ~/.venvs/evo/bin/python src/gnssd_tools/scripts/check_corrections.py --index bags/index.csv
   ~/.venvs/evo/bin/python src/gnssd_tools/scripts/check_corrections.py bags/<bag> [bags/<bag> ...]
 """
@@ -43,13 +39,13 @@ def xacro_property(name):
 
 
 def gyro_drift_sigma():
-    """Heading drift rate of the base layer: static and dynamic gyro bias combined (rad/s)."""
+    """Повернути швидкість дрейфу курсу базового шару (рад/с)."""
     return math.hypot(xacro_property('imu_gyro_bias_stddev'),
                       xacro_property('imu_gyro_dynamic_bias_stddev'))
 
 
 def map_to_odom_updates(bag):
-    """Return [(stamp, yaw)] of map -> odom, one per new stamp, sorted; None if absent."""
+    """Прочитати оновлення map -> odom з bag як [(мітка, yaw)]."""
     updates = {}
     with AnyReader([Path(bag)], default_typestore=get_typestore(Stores.ROS2_HUMBLE)) as reader:
         connections = [c for c in reader.connections if c.topic == '/tf']
@@ -69,7 +65,7 @@ def check_bag(bag, args):
         return None
     check = CorrectionConsistencyCheck(args.k, args.floor_deg, args.drift, args.window)
     alarms = []
-    largest = (0.0, 0.0, 0.0)          # (change, allowed, time) of the largest accepted change
+    largest = (0.0, 0.0, 0.0)          # (зміна, допустима, час) найбільшої прийнятої зміни
     for t, yaw in updates:
         reference = check.reference(t) if check.accepted and check.state == 'VALID' else None
         alarm = check.add_update(t, yaw)

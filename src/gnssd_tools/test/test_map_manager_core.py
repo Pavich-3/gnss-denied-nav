@@ -1,4 +1,4 @@
-"""Unit tests of the ROS-free parts of map_manager_node (gnssd_tools.map_manager_core)."""
+"""Модульні тести частин map_manager_node без ROS (gnssd_tools.map_manager_core)."""
 
 import os
 import sys
@@ -68,13 +68,12 @@ def test_child_process_stops_cleanly_with_sigint():
     child = ChildProcess(stop_timeout=5.0)
     child.start([sys.executable, '-c', 'import time; time.sleep(60)'])
     assert child.is_running() and child.pid > 0
-    assert child.stop() == 'SIGINT'          # KeyboardInterrupt ends the python child
+    assert child.stop() == 'SIGINT'          # KeyboardInterrupt завершує дочірній процес python
     assert not child.is_running() and child.pid == 0
 
 
 def test_child_process_escalates_and_leaves_no_orphans():
-    child = ChildProcess(stop_timeout=1.0)
-    # The child ignores SIGINT and starts a grandchild: both must be gone afterwards.
+    child = ChildProcess(stop_timeout=1.0)  # нащадок ігнорує SIGINT, має свого нащадка
     script = ('import signal, subprocess, time, sys; '
               'signal.signal(signal.SIGINT, signal.SIG_IGN); '
               'subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]); '
@@ -96,4 +95,4 @@ def test_mapping_can_continue_a_saved_graph(tmp_path):
     ok, message, name = validate_mode_command('mapping', LAST_CHECKPOINT, True, True, store)
     assert ok and name == 'checkpoint_200' and 'continuing' in message
     ok, _, _ = validate_mode_command('mapping', LAST_CHECKPOINT, True, False, store)
-    assert not ok   # use_base_pose without a known pose
+    assert not ok   # use_base_pose без відомої пози

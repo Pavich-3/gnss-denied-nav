@@ -1,36 +1,26 @@
 """
-Route driver: drives the robot along the same closed route in every run.
+Водій маршруту: у кожному запуску веде робота тим самим замкненим маршрутом.
 
-Experiments are compared by repeating the same run with different noise seeds.
-For that comparison to be fair, the robot must physically drive the same
-path every time. A human with a keyboard cannot do that; this node can.
+Запуски з різними початковими значеннями генератора шуму порівнювані, лише якщо
+робот щоразу проїжджає той самий шлях. Вузол належить до стенда і керує за
+/ground_truth: якби він керувався оцінкою, гірший оцінювач проїжджав би ще й
+інший маршрут.
 
-The node is part of the simulation stand, NOT of the navigation system.
-
-It steers using /ground_truth (the exact pose from Gazebo) on purpose: the
-estimators under test (odometry, EKF, SLAM) are allowed to be wrong, but the
-route itself must not depend on their errors. If the driver steered on the
-estimate, a worse estimator would also drive a different route, and the
-runs would no longer be comparable.
-
-Controller: pure pursuit. The route is a polyline. On every control step the
-node finds where the robot is along the polyline, picks a target point
-`lookahead_distance` further along it and turns towards that point along a
-circular arc:
+Регулятор: pure pursuit. Маршрут - ламана; вузол знаходить положення робота
+на ній, бере цільову точку на `lookahead_distance` далі і повертає до неї по дузі:
 
     curvature = 2 * sin(alpha) / L
     w = v * curvature
 
-where alpha is the angle to the target point in the robot frame and L the
-distance to it.
+де alpha - кут на цільову точку в системі координат робота, L - відстань до неї.
 
-When the last lap is finished the node publishes a zero velocity, logs the
-driven path length and the duration, and exits. run.launch.py uses this exit
-to stop the whole experiment.
+Після останнього кола вузол публікує нульову швидкість, записує в журнал
+довжину шляху і тривалість та завершується; run.launch.py при цьому зупиняє
+весь експеримент.
 
-Subscribes:  /ground_truth (nav_msgs/Odometry)
-Publishes:   /cmd_vel      (geometry_msgs/Twist)
-Parameters:  gnssd_bringup/config/route.yaml
+Підписка:    /ground_truth (nav_msgs/Odometry)
+Публікація:  /cmd_vel      (geometry_msgs/Twist)
+Параметри:   gnssd_bringup/config/route.yaml
 """
 
 import math
@@ -47,19 +37,18 @@ from gnssd_tools.node_runner import init_with_stop_flag, SPIN_TIMEOUT
 
 
 class Route:
-    """A polyline that can be queried by distance travelled along it (arc length)."""
+    """Ламана з доступом до точок за довжиною дуги."""
 
     def __init__(self, points):
         self.points = points
-        # cumulative[i] = distance along the route from points[0] to points[i]
-        self.cumulative = [0.0]
+        self.cumulative = [0.0]  # cumulative[i] = відстань по маршруту від points[0] до points[i]
         for (x0, y0), (x1, y1) in zip(points, points[1:]):
             self.cumulative.append(self.cumulative[-1] + math.hypot(x1 - x0, y1 - y0))
         self.length = self.cumulative[-1]
 
     @classmethod
     def closed_loop(cls, waypoints, laps):
-        """Repeat a closed loop of waypoints `laps` times and end at the first point."""
+        """Повторити замкнений контур `laps` разів і повернутися в першу точку."""
         points = []
         for _ in range(laps):
             points.extend(waypoints)
@@ -67,7 +56,7 @@ class Route:
         return cls(points)
 
     def point_at(self, s):
-        """Return the (x, y) point that lies `s` metres along the route."""
+        """Повернути точку (x, y), що лежить на `s` метрів уздовж маршруту."""
         s = min(max(s, 0.0), self.length)
         for i in range(len(self.points) - 1):
             if s <= self.cumulative[i + 1]:
@@ -78,18 +67,9 @@ class Route:
         return self.points[-1]
 
     def project(self, x, y, first_segment, progress, search_distance):
-        """
-        Find the point of the route closest to (x, y).
-
-        Only the part of the route from the current segment up to
-        `search_distance` metres beyond the current `progress` is searched.
-        The robot only moves forward along the route, and the loop passes the
-        same places on every lap, so a global search could jump to the wrong lap.
-
-        Returns (segment index, arc length s of the closest point, distance to it).
-        """
+        """Знайти найближчу до (x, y) точку маршруту; повернути (i, s, відстань)."""
         best = (first_segment, progress, math.inf)
-        limit = progress + search_distance
+        limit = progress + search_distance  # лише попереду, щоб не перескочити на інше коло
         for i in range(first_segment, len(self.points) - 1):
             if self.cumulative[i] > limit:
                 break
@@ -98,8 +78,7 @@ class Route:
             segment_length_sq = dx * dx + dy * dy
             if segment_length_sq == 0.0:
                 continue
-            # Position of the foot of the perpendicular, as a fraction of the segment.
-            t = ((x - x0) * dx + (y - y0) * dy) / segment_length_sq
+            t = ((x - x0) * dx + (y - y0) * dy) / segment_length_sq  # основа перпендикуляра
             t = min(max(t, 0.0), 1.0)
             distance = math.hypot(x - (x0 + t * dx), y - (y0 + t * dy))
             if distance < best[2]:
@@ -109,7 +88,7 @@ class Route:
 
 
 class RouteDriverNode(Node):
-    """Follows the configured route with pure pursuit and exits when done."""
+    """Слідує заданим маршрутом за pure pursuit і завершується після проходження."""
 
     def __init__(self):
         super().__init__('route_driver_node')
@@ -129,16 +108,13 @@ class RouteDriverNode(Node):
         waypoints = list(zip(flat_waypoints[0::2], flat_waypoints[1::2]))
         self.route = Route.closed_loop(waypoints, laps)
 
-        # Latest ground truth pose; None until the first message arrives.
-        self.pose = None
+        self.pose = None  # остання поза з еталонної траєкторії; None до першого повідомлення
         self.first_pose_time = None
 
-        # Progress along the route.
-        self.segment = 0
+        self.segment = 0  # поступ уздовж маршруту
         self.progress = 0.0
 
-        # Statistics for the final log message.
-        self.start_time = None
+        self.start_time = None  # статистика для підсумкового повідомлення в журналі
         self.driven_length = 0.0
         self.last_position = None
         self.max_cross_track_error = 0.0
@@ -162,8 +138,7 @@ class RouteDriverNode(Node):
         if self.first_pose_time is None:
             self.first_pose_time = self.now_seconds()
 
-        # Path length actually driven, measured on the ground truth.
-        if self.start_time is not None and not self.done:
+        if self.start_time is not None and not self.done:  # фактичний шлях за еталоном
             if self.last_position is not None:
                 self.driven_length += math.hypot(position.x - self.last_position[0],
                                                  position.y - self.last_position[1])
@@ -181,8 +156,7 @@ class RouteDriverNode(Node):
 
         x, y, yaw = self.pose
 
-        # 1. Where along the route are we?
-        self.segment, self.progress, cross_track = self.route.project(
+        self.segment, self.progress, cross_track = self.route.project(  # 1. де ми на маршруті?
             x, y, self.segment, self.progress, search_distance=2.0 * self.lookahead + 1.0)
         self.max_cross_track_error = max(self.max_cross_track_error, cross_track)
 
@@ -194,19 +168,15 @@ class RouteDriverNode(Node):
             self.finish()
             return
 
-        # 2. Target point a look-ahead distance further along the route.
-        target_x, target_y = self.route.point_at(self.progress + self.lookahead)
+        target_x, target_y = self.route.point_at(self.progress + self.lookahead)  # 2. ціль
 
-        # 3. Angle to the target as seen from the robot, and the arc to reach it.
-        dx, dy = target_x - x, target_y - y
+        dx, dy = target_x - x, target_y - y  # 3. кут на ціль з боку робота і дуга до неї
         alpha = math.atan2(dy, dx) - yaw
         distance = max(math.hypot(dx, dy), 1e-3)
         curvature = 2.0 * math.sin(alpha) / distance
 
-        # Slow down on the last few decimetres so the robot stops on the goal
-        # instead of overshooting it.
         speed = self.linear_speed
-        if on_last_stretch:
+        if on_last_stretch:  # гальмування наприкінці, щоб зупинитися на цілі, а не проскочити
             speed = max(0.05, min(speed, distance_to_goal))
 
         angular = max(-self.max_angular_speed,
@@ -233,15 +203,13 @@ class RouteDriverNode(Node):
 
 
 def main():
-    # Same clean-shutdown setup as node_runner.run_node (see its docstring),
-    # but the loop also ends when the route is done.
+    """Проїхати маршрут і завершитися."""
     stop = init_with_stop_flag()
     node = RouteDriverNode()
     try:
         while rclpy.ok() and not node.done and not stop.is_set():
             rclpy.spin_once(node, timeout_sec=SPIN_TIMEOUT)
-        # Give the last zero-velocity message a moment to leave the process.
-        time.sleep(0.5)
+        time.sleep(0.5)  # дати останньому нульовому повідомленню швидкості вийти з процесу
     except ExternalShutdownException:
         pass
     finally:

@@ -1,36 +1,31 @@
 #!/usr/bin/env python3
 """
-Evaluate a lidar-dropout run: errors before, during and after the outage.
+Оцінити запуск із втратою даних лідара: похибки до, під час і після втрати.
 
-For the base layer and the corrected estimate (TUM files, matched to the
-ground truth by the nearest stamp, NO alignment) it prints:
-  * ATE RMSE / mean / max in three intervals: before the outage, during it,
-    and after it until the end of the run;
-  * the largest corrected error during the outage;
-  * the re-convergence time: how long after the lidar comes back the
-    corrected error needs to fall below `threshold` (default 0.1 m) and stay
-    there for `hold` seconds (default 5 s). "0.0" = it never exceeded the
-    threshold; "not recovered" = it is above the threshold at the end.
-and draws both errors over time with the outage shaded.
+Для базового шару і скоригованої оцінки (TUM-файли, без вирівнювання) виводить
+ATE RMSE / середнє / максимум до, під час і після втрати та час повторної збіжності:
+через скільки після повернення лідара похибка скоригованої оцінки стає нижчою за
+`threshold` і тримається там `hold` секунд ("not recovered" - так і не стала).
+Будує обидві похибки в часі із затіненим інтервалом втрати.
 
-Run with the Python of evo's venv:
+Запуск інтерпретатором Python з venv evo:
   ~/.venvs/evo/bin/python src/gnssd_tools/scripts/dropout_analysis.py
       ground_truth.tum base.tum corrected.tum <t_start> <t_end> [--plot out.png]
-  (one command line)
+  (в один командний рядок)
 """
 
 import argparse
 
 import matplotlib
 matplotlib.use('Agg')
-import matplotlib.pyplot as plt  # noqa: E402  (must come after matplotlib.use)
+import matplotlib.pyplot as plt  # noqa: E402  (лише після matplotlib.use)
 import numpy as np  # noqa: E402
 
-MAX_TIME_DIFFERENCE = 0.02  # s
+MAX_TIME_DIFFERENCE = 0.02  # с
 
 
 def errors_over_time(ground_truth, path):
-    """Return (times, position errors) of a TUM estimate against the ground truth."""
+    """Обчислити похибку положення оцінки в часі."""
     true_t, true_xy = ground_truth
     data = np.loadtxt(path)
     est_t, est_xy = data[:, 0], data[:, 1:3]
@@ -49,7 +44,7 @@ def statistics(errors):
 
 
 def reconvergence_time(times, errors, t_end, threshold, hold):
-    """Seconds after t_end until the error is below `threshold` for `hold` seconds."""
+    """Обчислити час відновлення точності після t_end."""
     after = times >= t_end
     times, errors = times[after], errors[after]
     if len(errors) == 0:

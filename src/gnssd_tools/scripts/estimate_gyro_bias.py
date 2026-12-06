@@ -1,21 +1,16 @@
 #!/usr/bin/env python3
 """
-Estimate the gyro z bias of a recorded run.
+Оцінити зміщення нуля гіроскопа по осі z для записаного запуску.
 
-Gazebo draws the gyro bias once per run (seeded by `gz sim --seed`) but does
-not publish it. It can be recovered from the bag by comparing the heading
-change measured by the gyro with the true heading change:
+Gazebo задає зміщення один раз на запуск (залежно від `gz sim --seed`), але не
+публікує його. Його відновлюють з bag, порівнюючи зміну курсу за гіроскопом зі справжньою:
 
-    bias = ( integral of w_gyro dt  -  (true yaw at the end - true yaw at the start) ) / T
+    bias = ( інтеграл w_gyro dt  -  (справжній yaw у кінці - справжній yaw на старті) ) / T
 
-The true yaw comes from the orientation in /ground_truth (unwrapped), not from
-its angular velocity: Gazebo smooths that velocity with a rolling mean, which
-gave a timing-dependent error of ~1e-4 rad/s in an earlier version of this
-script. The white noise of the gyro contributes only
-sigma * sqrt(dt * T) / T ~ 1e-5 rad/s for a 2-lap run. The in-run (dynamic)
-bias is included in the result (it is its time average).
+Справжній yaw береться з орієнтації /ground_truth (розгорнутої), а не з кутової
+швидкості, яку Gazebo згладжує. Динамічне зміщення входить у результат як середнє.
 
-Run with the Python of evo's venv (needs only rosbags + numpy):
+Запуск інтерпретатором Python з venv evo (потрібні лише rosbags + numpy):
   ~/.venvs/evo/bin/python src/gnssd_tools/scripts/estimate_gyro_bias.py <bag>
 """
 
@@ -60,13 +55,11 @@ def main():
     order = np.argsort(true_t)
     true_t, true_yaw = np.array(true_t)[order], np.unwrap(np.array(true_yaw)[order])
 
-    # Use the time span covered by both topics.
-    start, end = max(gyro_t[0], true_t[0]), min(gyro_t[-1], true_t[-1])
+    start, end = max(gyro_t[0], true_t[0]), min(gyro_t[-1], true_t[-1])  # спільний проміжок
     inside = (gyro_t >= start) & (gyro_t <= end)
     t, w = gyro_t[inside], gyro_w[inside]
 
-    # np.trapezoid in numpy >= 2 (evo's venv), np.trapz in older versions.
-    integrate = getattr(np, 'trapezoid', None) or np.trapz
+    integrate = getattr(np, 'trapezoid', None) or np.trapz  # trapezoid з numpy 2 (venv evo)
     gyro_heading_change = integrate(w, t)
     true_heading_change = np.interp(t[-1], true_t, true_yaw) - np.interp(t[0], true_t, true_yaw)
     duration = t[-1] - t[0]

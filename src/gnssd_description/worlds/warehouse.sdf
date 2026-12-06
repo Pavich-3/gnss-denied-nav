@@ -1,33 +1,33 @@
 <?xml version="1.0"?>
 <!--
-  Warehouse world: 30 m x 20 m hall with four rows of pallet racks.
+  Світ складу: зал 30 м x 20 м з чотирма рядами палетних стелажів.
 
-  The world origin (0, 0) is the robot's START POINT (south-west area,
-  in the south main aisle, facing +x), as required for ATE without
-  alignment.
+  Початок координат світу (0, 0) - це ТОЧКА СТАРТУ робота (південно-західна зона,
+  у південному головному проході, обличчям у бік +x), як того вимагає ATE без
+  вирівнювання.
 
-  Top view (x to the right, y up), interior x -2..28, y -2..18:
+  Вигляд згори (x праворуч, y угору), внутрішній простір x -2..28, y -2..18:
 
     y=18 +-----------------------------------------------------------+
-         |         [dock]     [dock]     [dock]          | office   |
+         |         [док]      [док]      [док]           | офіс     |
          |                                               +----------+
-         |       DDDDDDDDDDDDDDDDDDD    DDDDDDDD DDDDDDDDD            |  row D y 12.3..13.5
+         |       DDDDDDDDDDDDDDDDDDD    DDDDDDDD DDDDDDDDD            |  ряд D y 12.3..13.5
          |                                                            |
-         |       CCCC CCCC CCCC CCCC  o CCCC CCCC CCCC CCCC           |  row C y 8.7..9.9
-         |            (long repetitive aisle, y 6.3..8.7)             |
-         |       BBBB BBBB BBBB BBBB    BBBB BBBB BBBB BBBB           |  row B y 5.1..6.3
+         |       CCCC CCCC CCCC CCCC  o CCCC CCCC CCCC CCCC           |  ряд C y 8.7..9.9
+         |          (довгий одноманітний прохід, y 6.3..8.7)          |
+         |       BBBB BBBB BBBB BBBB    BBBB BBBB BBBB BBBB           |  ряд B y 5.1..6.3
          |                                                            |
-         | [p]   AAAAAAAA AAAAAAAAAA  o AAAAAAAAAAAAAAAAAAA           |  row A y 1.5..2.7
+         | [p]   AAAAAAAA AAAAAAAAAA  o AAAAAAAAAAAAAAAAAAA           |  ряд A y 1.5..2.7
          |                                                            |
-    y=0  |  S ->            (south main aisle)                        |
+    y=0  |  S ->            (південний головний прохід)               |
     y=-2 +-----------------------------------------------------------+
         x=-2   x=3           x=12.4 x=14.6                x=24      x=28
 
-  Racks: solid blocks 1.2 m high (the bottom pallet level is what a 2D lidar
-  at 0.1475 m sees). Middle cross aisle x 12.4..14.6, end cross aisles
-  x -2..3 and 24..28. o = columns, [p] = pallet stack.
+  Стелажі: суцільні блоки висотою 1.2 м (2D-лідар на висоті 0.1475 м бачить
+  нижній ярус палет). Середній поперечний прохід x 12.4..14.6, крайні поперечні
+  проходи x -2..3 і 24..28. o = колони, [p] = штабель палет.
 
-  Everything static is one model with one link: few models = fast simulation.
+  Усе статичне - одна модель з однією ланкою: мало моделей = швидка симуляція.
 -->
 <sdf version="1.9">
   <world name="warehouse">
@@ -37,8 +37,7 @@
       <real_time_factor>1.0</real_time_factor>
     </physics>
 
-    <!-- Systems that a Gazebo Harmonic world has to load explicitly (same as room.sdf). -->
-    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>  <!-- системи, які світ Gazebo Harmonic має завантажити явно (як у room.sdf) -->
     <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
     <plugin filename="gz-sim-scene-broadcaster-system"
             name="gz::sim::systems::SceneBroadcaster"/>
@@ -75,8 +74,7 @@
       <static>true</static>
       <link name="structure">
 
-        <!-- Outer walls (interior 30 x 20 m) -->
-        <collision name="wall_south_collision">
+        <collision name="wall_south_collision">  <!-- зовнішні стіни (внутрішній простір 30 x 20 м) -->
           <pose>13 -2.1 1.25 0 0 0</pose>
           <geometry><box><size>30.4 0.2 2.5</size></box></geometry>
         </collision>
@@ -113,8 +111,7 @@
           <material><ambient>0.55 0.55 0.55 1</ambient><diffuse>0.55 0.55 0.55 1</diffuse></material>
         </visual>
 
-        <!-- Rows B and C: identical pallet blocks (2.2 m, gaps 0.2 m). The aisle between them (y 6.3..8.7, x 3..24) is repetitive on purpose. -->
-        <collision name="rack_B1_1_collision">
+        <collision name="rack_B1_1_collision">  <!-- ряди B і C: однакові палетні блоки (2.2 м, проміжки 0.2 м); прохід між ними (y 6.3..8.7, x 3..24) навмисно одноманітний -->
           <pose>4.1 5.7 0.6 0 0 0</pose>
           <geometry><box><size>2.2 1.2 1.2</size></box></geometry>
         </collision>
@@ -259,8 +256,7 @@
           <material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse></material>
         </visual>
 
-        <!-- Row A: solid, one 0.6 m gap at x 7.0..7.6 -->
-        <collision name="rack_A1_1_collision">
+        <collision name="rack_A1_1_collision">  <!-- ряд A: суцільний, один проміжок 0.6 м при x 7.0..7.6 -->
           <pose>5 2.1 0.6 0 0 0</pose>
           <geometry><box><size>4 1.2 1.2</size></box></geometry>
         </collision>
@@ -288,8 +284,7 @@
           <material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse></material>
         </visual>
 
-        <!-- Row D: solid, one 1.0 m gap at x 18.5..19.5 -->
-        <collision name="rack_D1_collision">
+        <collision name="rack_D1_collision">  <!-- ряд D: суцільний, один проміжок 1.0 м при x 18.5..19.5 -->
           <pose>7.7 12.9 0.6 0 0 0</pose>
           <geometry><box><size>9.4 1.2 1.2</size></box></geometry>
         </collision>
@@ -317,8 +312,7 @@
           <material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse></material>
         </visual>
 
-        <!-- Office box in the north-east corner -->
-        <collision name="office_collision">
+        <collision name="office_collision">  <!-- блок офісу в північно-східному куті -->
           <pose>25.5 17 1.25 0 0 0</pose>
           <geometry><box><size>5 2 2.5</size></box></geometry>
         </collision>
@@ -328,8 +322,7 @@
           <material><ambient>0.65 0.65 0.65 1</ambient><diffuse>0.65 0.65 0.65 1</diffuse></material>
         </visual>
 
-        <!-- Loading dock: three platforms along the north wall -->
-        <collision name="dock_1_collision">
+        <collision name="dock_1_collision">  <!-- вантажний док: три платформи вздовж північної стіни -->
           <pose>7.5 17.6 0.3 0 0 0</pose>
           <geometry><box><size>3 0.8 0.6</size></box></geometry>
         </collision>
@@ -357,8 +350,7 @@
           <material><ambient>0.5 0.5 0.5 1</ambient><diffuse>0.5 0.5 0.5 1</diffuse></material>
         </visual>
 
-        <!-- Pallet stack near the start (west area) -->
-        <collision name="pallet_stack_collision">
+        <collision name="pallet_stack_collision">  <!-- штабель палет біля старту (західна зона) -->
           <pose>-1.1 2.6 0.45 0 0 0</pose>
           <geometry><box><size>1 1.2 0.9</size></box></geometry>
         </collision>
@@ -368,8 +360,7 @@
           <material><ambient>0.4 0.4 0.4 1</ambient><diffuse>0.4 0.4 0.4 1</diffuse></material>
         </visual>
 
-        <!-- Columns (0.4 m) in the middle cross aisle, on the lines of rows A and C -->
-        <collision name="column_1_collision">
+        <collision name="column_1_collision">  <!-- колони (0.4 м) у середньому поперечному проході, на лініях рядів A і C -->
           <pose>13.5 2.1 1.25 0 0 0</pose>
           <geometry><cylinder><radius>0.2</radius><length>2.5</length></cylinder></geometry>
         </collision>

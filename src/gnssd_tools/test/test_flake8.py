@@ -1,4 +1,4 @@
-"""Style check: the code follows the ROS 2 flake8 rules."""
+"""Перевірка стилю: код відповідає правилам flake8 для ROS 2."""
 
 from ament_flake8.main import main_with_errors
 import pytest

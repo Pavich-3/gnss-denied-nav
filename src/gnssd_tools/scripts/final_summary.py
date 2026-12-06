@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
 """
-Final evaluation, stage 3: tables, statistics and the NFR evaluation -> results/final/summary.md.
+Таблиці, статистика та оцінка NFR -> results/final/summary.md.
 
-Input: results/final/runs.csv (final_metrics.py) and the extracts in
-results/final_work/runs/ (for the analyses that need whole trajectories).
+Вхід: results/final/runs.csv (final_metrics.py) і витяги в results/final_work/runs/.
 
-Sections of summary.md:
-  scenarios and runs; ATE per scenario and estimate; NFR-1 ... NFR-8 with the
-  numbers behind every verdict; lidar dropout; recovery; gyro bias vs the
-  model; EKF consistency; warehouse error vs travelled distance; summary table
-  of the NFRs; list of figures (written by final_figures.py).
+Розділи summary.md: сценарії та запуски; ATE за сценаріями й оцінками; NFR-1 ... NFR-8
+з числами для кожного висновку; втрата даних лідара; відновлення; зміщення нуля
+гіроскопа; узгодженість EKF; похибка на складі залежно від пройденої відстані;
+зведена таблиця NFR; перелік рисунків.
 
-Statistics (NFR-2): per scenario, d = corrected ATE - base ATE of the SAME run
-(same seed = same noise realisation, so the comparison is paired). Reported:
-mean d with its 95 % t confidence interval, the two-sided paired t-test and the
-two-sided Wilcoxon signed-rank test (exact for n <= 25; with n = 5 its
-smallest possible p is 0.0625), and how many runs have corrected < base.
+Статистика (NFR-2): для кожного сценарію d = ATE скоригованої оцінки - ATE базового
+шару того самого запуску (той самий seed, тож порівняння парне). Подаються середнє d
+з 95 % довірчим інтервалом t, парний t-тест, знаково-ранговий тест Вілкоксона і
+кількість запусків, у яких скоригована оцінка краща.
 
-Run with the Python of evo's venv:
+ROBOT_RADIUS - радіус кола навколо base_link, що містить увесь робот (за розмірами з
+robot_params.xacro); більша відстань до перешкоди виключає зіткнення.
+
+Запуск Python із venv evo:
   ~/.venvs/evo/bin/python src/gnssd_tools/scripts/final_summary.py
 """
 
@@ -40,17 +40,14 @@ SCENARIOS = ['room_loop', 'room_long', 'room_loc', 'room_dropout',
              'warehouse_loop', 'warehouse_loc', 'warehouse_dropout', 'warehouse_recovery']
 ESTIMATES = {'odom': 'odometry (/odom)', 'base': 'base layer (/odometry/filtered)',
              'corr': 'corrected (map -> base_link)'}
-NFR1_ATE = 0.2       # m
-NFR3_LOOP = 0.1      # m
-NFR4_RATE = 30.0     # Hz
+NFR1_ATE = 0.2       # м
+NFR3_LOOP = 0.1      # м
+NFR4_RATE = 30.0     # Гц
 NFR6_CPU = 80.0      # %
-NFR7_RAM = 400.0     # MiB
-BIAS_MODEL = 1.0e-4  # rad/s, robot_params.xacro (bias_stddev)
-DRIFT_MODEL = 1.0e-5  # rad/s, stationary in-run drift (dynamic bias)
-# Radius of the circle around base_link that contains the whole robot (robot_params.xacro:
-# chassis 0.28 x 0.22 m shifted -0.04 m -> rear corners at (-0.18, +-0.11) m, 0.211 m away;
-# wheels reach |y| = 0.1425 m). A clearance above it rules a collision out.
-ROBOT_RADIUS = 0.211  # m
+NFR7_RAM = 400.0     # МіБ
+BIAS_MODEL = 1.0e-4  # рад/с, robot_params.xacro (bias_stddev)
+DRIFT_MODEL = 1.0e-5  # рад/с, стаціонарний дрейф у межах запуску (динамічне зміщення)
+ROBOT_RADIUS = 0.211  # м, коло навколо base_link з усім роботом (див. docstring модуля)
 SPEED_SLOW, SPEED_FAST = 'room_loop', 'room_loop_fast'
 
 
@@ -62,7 +59,7 @@ def number(value):
 
 
 def load_runs():
-    """Return the rows of the main series and all rows by scenario (incl. the speed runs)."""
+    """Прочитати рядки запусків основної серії та за сценаріями."""
     with open(RUNS_CSV) as f:
         rows = list(csv.DictReader(f))
     by_scenario = defaultdict(list)
@@ -101,7 +98,6 @@ def mean_std(x):
     return f'{x.mean():.3f} ± {x.std(ddof=1):.3f}' if len(x) > 1 else m(x.mean())
 
 
-# ---------------------------------------------------------------------------------------------
 def section_runs(rows, by):
     out = ['## Runs', '',
            f'{len(rows)} runs, all at tag `experiments-v1` (clean tree, run_info.yaml).', '']
@@ -194,7 +190,7 @@ def section_nfr3(by):
 
 
 def base_intervals(rows):
-    """Median and maximum interval of /odometry/filtered while moving, all runs."""
+    """Обчислити інтервали /odometry/filtered під час руху."""
     medians, maxima, share30 = [], [], []
     for r in rows:
         d = np.load(EXTRACTS / f'{r["bag"]}.npz')
@@ -408,7 +404,7 @@ def section_consistency(by):
 
 
 def error_vs_distance(rows):
-    """Mean ± std over seeds of base / corrected error vs travelled distance (warehouse_loop)."""
+    """Обчислити похибку від пройденої відстані (warehouse_loop)."""
     grid = np.arange(0, 178, 1.0)
     curves = {'base': [], 'corr': []}
     for r in rows:
@@ -440,7 +436,7 @@ def section_distance(by):
 
 
 def route_polyline():
-    """Return the closed route of route_room.yaml (same in route_room_fast.yaml), (N, 2)."""
+    """Повернути замкнений маршрут з route_room.yaml."""
     config = yaml.safe_load((REPO / 'src' / 'gnssd_bringup' / 'config' / 'route_room.yaml')
                             .read_text())
     points = np.array(config['route_driver_node']['ros__parameters']['waypoints']).reshape(-1, 2)
@@ -448,7 +444,7 @@ def route_polyline():
 
 
 def distance_to_polyline(xy, polyline):
-    """Distance of every point of xy (N, 2) to the polyline (M, 2)."""
+    """Обчислити відстань від кожної точки до ламаної."""
     best = np.full(len(xy), np.inf)
     for a, b in zip(polyline[:-1], polyline[1:]):
         ab = b - a
@@ -458,9 +454,9 @@ def distance_to_polyline(xy, polyline):
 
 
 def occupied_cells(name='final_room_s1'):
-    """World (x, y) of the occupied cells of a saved map (trinary pgm: 0 = occupied)."""
+    """Повернути координати зайнятих комірок збереженої карти."""
     meta = yaml.safe_load((REPO / 'maps' / f'{name}.yaml').read_text())
-    import matplotlib.pyplot as plt  # only needed here (reads the pgm)
+    import matplotlib.pyplot as plt  # потрібен лише тут (читає pgm)
     image = plt.imread(REPO / 'maps' / meta['image'])
     rows, cols = np.nonzero(image < 100)
     r = meta['resolution']
@@ -469,7 +465,7 @@ def occupied_cells(name='final_room_s1'):
 
 
 def section_speed(by):
-    """Paired comparison of room_loop at 0.2 m/s (experiments-v1) and 0.5 m/s (v1.1)."""
+    """Порівняти room_loop при швидкостях 0.2 і 0.5 м/с."""
     slow = {r['seed']: r for r in by[SPEED_SLOW]}
     fast = {r['seed']: r for r in by[SPEED_FAST]}
     seeds = sorted(set(fast), key=int)

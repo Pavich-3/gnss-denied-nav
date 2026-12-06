@@ -1,38 +1,36 @@
 """
-Start the simulation stand: Gazebo world, robot, ROS-Gazebo bridge, odometry noise.
+Запуск стенда симуляції: світ Gazebo, робот, міст ROS-Gazebo, шум одометрії.
 
-Usage:
-  ros2 launch gnssd_bringup sim.launch.py                    # simulation with Gazebo GUI
-  ros2 launch gnssd_bringup sim.launch.py rviz:=true         # ... plus RViz
-  ros2 launch gnssd_bringup sim.launch.py drive:=true        # ... and drive the route
-  ros2 launch gnssd_bringup sim.launch.py odom_noise:=false  # /odom == /odom_raw (baseline)
-  ros2 launch gnssd_bringup sim.launch.py gui:=false         # no Gazebo window (batch runs)
-  ros2 launch gnssd_bringup sim.launch.py world:=warehouse   # the 30 x 20 m warehouse
-  ros2 launch gnssd_bringup sim.launch.py scan_dropout:="[[140,200]]"   # lidar off 140-200 s
-  ros2 launch gnssd_bringup sim.launch.py ekf:=false         # without the EKF base layer (and SLAM)
-  ros2 launch gnssd_bringup sim.launch.py slam:=false        # base layer only, no correction layer
+Використання:
+  ros2 launch gnssd_bringup sim.launch.py                    # симуляція з GUI Gazebo
+  ros2 launch gnssd_bringup sim.launch.py rviz:=true         # ... плюс RViz
+  ros2 launch gnssd_bringup sim.launch.py drive:=true        # ... і проїзд маршруту
+  ros2 launch gnssd_bringup sim.launch.py odom_noise:=false  # /odom == /odom_raw (еталон)
+  ros2 launch gnssd_bringup sim.launch.py gui:=false         # без вікна Gazebo (пакетні запуски)
+  ros2 launch gnssd_bringup sim.launch.py world:=warehouse   # склад 30 x 20 м
+  ros2 launch gnssd_bringup sim.launch.py scan_dropout:="[[140,200]]"   # лідар вимкн. 140-200 с
+  ros2 launch gnssd_bringup sim.launch.py ekf:=false         # без базового шару EKF (і SLAM)
+  ros2 launch gnssd_bringup sim.launch.py slam:=false        # лише базовий шар, без коригувального
   ros2 launch gnssd_bringup sim.launch.py slam_mode:=localization slam_map:=room_s1
-                                                             # localize on maps/room_s1 (FR-12)
+                                                             # локалізація на maps/room_s1
 
-What gets started:
-  gz sim                 worlds/<world>.sdf (server, plus GUI unless gui:=false)
-  robot_state_publisher  URDF -> /robot_description and TF of the robot's own links
-  create                 spawns the robot into Gazebo from /robot_description
-  parameter_bridge       topics listed in config/bridge.yaml
-  odom_noise_node        stand: /odom_raw -> /odom (noisy wheel odometry)
-  imu_covariance_node    stand: /imu_raw -> /imu (adds the IMU covariances)
-  scan_gate_node         stand: /scan_raw -> /scan, drops scans in the scan_dropout windows
-                         (always in the chain; no windows = pass-through)
-  sensor_monitor_node    system: reports lost sensor streams on /diagnostics
-  ekf_filter_node        base layer: /odom + /imu -> /odometry/filtered and TF odom -> base_link
-  map_manager_node       system: starts slam_toolbox (correction layer: /scan -> map and
-                         TF map -> odom) in slam_mode, saves / loads maps on operator command
-                         (started once the EKF process has started; it needs odom -> base_link)
-  route_driver_node      only with drive:=true, follows config/route_<world>.yaml
-  rviz2                  only with rviz:=true
+Що запускається:
+  gz sim                 worlds/<world>.sdf (сервер, плюс GUI, якщо не gui:=false)
+  robot_state_publisher  URDF -> /robot_description і TF власних ланок робота
+  create                 додає робота в Gazebo з /robot_description
+  parameter_bridge       топіки з config/bridge.yaml
+  odom_noise_node        стенд: /odom_raw -> /odom (зашумлена колісна одометрія)
+  imu_covariance_node    стенд: /imu_raw -> /imu (додає коваріації IMU)
+  scan_gate_node         стенд: /scan_raw -> /scan, відкидає скани у вікнах scan_dropout
+  sensor_monitor_node    система: стан потоків датчиків у /diagnostics
+  ekf_filter_node        базовий шар: /odom + /imu -> /odometry/filtered і TF odom -> base_link
+  map_manager_node       система: запускає slam_toolbox (коригувальний шар, TF map -> odom)
+                         у режимі slam_mode, зберігає / завантажує карти; стартує після EKF
+  route_driver_node      лише з drive:=true (маршрут з config/route_<world>.yaml)
+  rviz2                  лише з rviz:=true
 
-The `seed` argument drives ALL randomness of a run: the odometry noise and,
-through `gz sim --seed`, the sensor noise in Gazebo (e.g. the gyro bias).
+Аргумент `seed` задає всю випадковість запуску: шум одометрії і, через
+`gz sim --seed`, шум датчиків Gazebo (напр. зміщення нуля гіроскопа).
 """
 
 import math
@@ -54,18 +52,13 @@ import yaml
 
 
 def default_noise_seed(odom_noise_config):
-    """Read the default seed from odom_noise.yaml, so the YAML stays the only place for it."""
+    """Прочитати типовий seed шуму з odom_noise.yaml."""
     with open(odom_noise_config) as f:
         return str(yaml.safe_load(f)['odom_noise_node']['ros__parameters']['seed'])
 
 
 def xacro_property(xacro_file, name):
-    """
-    Read the value of a <xacro:property> from a xacro file.
-
-    Used to give nodes the same numbers as the robot model (e.g. the IMU
-    noise sigmas) without copying them into a second file.
-    """
+    """Прочитати значення <xacro:property> з xacro-файлу."""
     xacro_ns = '{http://www.ros.org/wiki/xacro}'
     for element in ElementTree.parse(xacro_file).getroot().iter(xacro_ns + 'property'):
         if element.get('name') == name:
@@ -74,7 +67,7 @@ def xacro_property(xacro_file, name):
 
 
 def repository_root():
-    """Return the git repository that contains this launch file (via the --symlink-install link)."""
+    """Повернути корінь git-репозиторію цього launch-файлу."""
     launch_dir = os.path.dirname(os.path.realpath(__file__))
     result = subprocess.run(['git', 'rev-parse', '--show-toplevel'], cwd=launch_dir,
                             capture_output=True, text=True)
@@ -82,7 +75,7 @@ def repository_root():
 
 
 def warn_if_not_at_origin(context):
-    """Mapping runs must start at the world origin; warn if the spawn pose is different."""
+    """Попередити, якщо робот стартує не в початку світу."""
     spawn = [float(LaunchConfiguration(name).perform(context))
              for name in ('spawn_x', 'spawn_y', 'spawn_yaw')]
     mapping = LaunchConfiguration('slam_mode').perform(context) == 'mapping'
@@ -94,7 +87,7 @@ def warn_if_not_at_origin(context):
 
 
 def world_file(world_name):
-    """Return worlds/<world_name>.sdf of gnssd_description; fail clearly for an unknown name."""
+    """Повернути шлях до файлу світу worlds/<world_name>.sdf."""
     path = os.path.join(get_package_share_directory('gnssd_description'),
                         'worlds', f'{world_name}.sdf')
     if not os.path.isfile(path):
@@ -104,34 +97,23 @@ def world_file(world_name):
 
 
 def gazebo_command(context):
-    """Build the `gz sim` command: with or without the GUI, with a fixed seed."""
+    """Зібрати команду запуску gz sim."""
     world = world_file(LaunchConfiguration('world').perform(context))
     with_gui = LaunchConfiguration('gui').perform(context).lower() == 'true'
     seed = LaunchConfiguration('seed').perform(context)
 
-    # -r: start running, not paused.
-    # --seed: seeds Gazebo's random generator, which draws all sensor noise
-    # (the gyro bias included), so the same seed gives the same sensor noise.
-    command = ['gz', 'sim', '-r', '--seed', seed]
-    if not with_gui:
-        # Server only. --headless-rendering lets the gpu_lidar render
-        # without a window (EGL on the GPU).
+    command = ['gz', 'sim', '-r', '--seed', seed]  # -r: без паузи; seed задає весь шум датчиків
+    if not with_gui:  # лише сервер; --headless-rendering: gpu_lidar рендерить без вікна (EGL)
         command += ['-s', '--headless-rendering']
     command.append(world)
 
-    # Started directly, without a shell, so that Ctrl+C / shutdown reaches gz itself.
-    return [ExecuteProcess(cmd=command, output='screen', on_exit=Shutdown())]
+    return [ExecuteProcess(cmd=command, output='screen', on_exit=Shutdown())]  # без shell
 
 
 def rviz_node(context, rviz_config):
-    """
-    Start RViz with a fixed frame that exists in this configuration.
-
-    The config file uses `map` (published by slam_toolbox). Without SLAM there
-    is no map frame, so RViz would drop every message; use `odom` instead.
-    """
+    """Запустити RViz з фіксованим фреймом map або odom."""
     with_slam = LaunchConfiguration('slam').perform(context).lower() == 'true'
-    fixed_frame = 'map' if with_slam else 'odom'
+    fixed_frame = 'map' if with_slam else 'odom'  # без SLAM фрейму map немає
     return [Node(
         package='rviz2',
         executable='rviz2',
@@ -143,7 +125,7 @@ def rviz_node(context, rviz_config):
 
 
 def map_manager_node(context):
-    """map_manager_node with the start-up mode, map and pose of the launch arguments."""
+    """Створити вузол map_manager з аргументів launch."""
     if LaunchConfiguration('slam').perform(context).lower() != 'true':
         return []
     value = lambda name: LaunchConfiguration(name).perform(context)   # noqa: E731
@@ -170,8 +152,7 @@ def generate_launch_description():
     robot_params = os.path.join(description_dir, 'urdf', 'robot_params.xacro')
     bridge_config = os.path.join(bringup_dir, 'config', 'bridge.yaml')
     odom_noise_config = os.path.join(bringup_dir, 'config', 'odom_noise.yaml')
-    # Each world has its own route: config/route_<world>.yaml.
-    route_config = [os.path.join(bringup_dir, 'config', 'route_'),
+    route_config = [os.path.join(bringup_dir, 'config', 'route_'),  # свій маршрут для світу
                     LaunchConfiguration('world'), '.yaml']
     ekf_config = os.path.join(bringup_dir, 'config', 'ekf.yaml')
     sensor_monitor_config = os.path.join(bringup_dir, 'config', 'sensor_monitor.yaml')
@@ -226,14 +207,12 @@ def generate_launch_description():
             'seed', default_value=default_noise_seed(odom_noise_config),
             description='Seed of the odometry noise and of the Gazebo sensor noise '
                         '(default: value in odom_noise.yaml)'),
-        # Start pose. Must stay (0, 0, 0) for mapping runs.
-        DeclareLaunchArgument('spawn_x', default_value='0.0'),
+        DeclareLaunchArgument('spawn_x', default_value='0.0'),  # картографування: лише (0, 0, 0)
         DeclareLaunchArgument('spawn_y', default_value='0.0'),
         DeclareLaunchArgument('spawn_yaw', default_value='0.0'),
     ]
 
-    # The URDF is generated from xacro every time the launch file starts.
-    robot_description = ParameterValue(Command(['xacro ', robot_xacro]), value_type=str)
+    robot_description = ParameterValue(Command(['xacro ', robot_xacro]), value_type=str)  # з xacro
 
     robot_state_publisher = Node(
         package='robot_state_publisher',
@@ -250,7 +229,7 @@ def generate_launch_description():
             '-name', 'gnssd_robot',
             '-x', LaunchConfiguration('spawn_x'),
             '-y', LaunchConfiguration('spawn_y'),
-            '-z', '0.05',  # slightly above the floor; the robot drops onto its wheels
+            '-z', '0.05',  # трохи над підлогою; робот опускається на колеса
             '-Y', LaunchConfiguration('spawn_yaw'),
         ],
         output='screen',
@@ -268,9 +247,8 @@ def generate_launch_description():
         executable='odom_noise_node',
         parameters=[
             odom_noise_config,
-            {
+            {  # аргументи launch перекривають `enabled` і `seed` з YAML
                 'use_sim_time': True,
-                # Launch arguments override `enabled` and `seed` from the YAML file.
                 'enabled': ParameterValue(LaunchConfiguration('odom_noise'), value_type=bool),
                 'seed': ParameterValue(LaunchConfiguration('seed'), value_type=int),
             },
@@ -281,9 +259,8 @@ def generate_launch_description():
     imu_covariance = Node(
         package='gnssd_tools',
         executable='imu_covariance_node',
-        parameters=[{
+        parameters=[{  # ті самі сигми, що й у моделі IMU в Gazebo
             'use_sim_time': True,
-            # Same sigmas as the Gazebo IMU model.
             'gyro_noise_stddev': xacro_property(robot_params, 'imu_gyro_noise_stddev'),
             'accel_noise_stddev': xacro_property(robot_params, 'imu_accel_noise_stddev'),
         }],
@@ -294,10 +271,7 @@ def generate_launch_description():
         package='gnssd_tools',
         executable='scan_gate_node',
         parameters=[{
-            # Exception to "use_sim_time everywhere": the gate takes the sim
-            # time from the scan header stamps and never reads the clock, so
-            # it does not need to process the 1 kHz /clock (see its docstring).
-            'use_sim_time': False,
+            'use_sim_time': False,  # виняток: час симуляції зі штампів сканів, без /clock 1 кГц
             'dropout_windows': ParameterValue(LaunchConfiguration('scan_dropout'),
                                               value_type=str),
         }],
@@ -307,13 +281,9 @@ def generate_launch_description():
     sensor_monitor = Node(
         package='gnssd_tools',
         executable='sensor_monitor_node',
-        # Steady clock instead of sim time (see the node's docstring): use_sim_time
-        # would make it process the 1 kHz /clock.
         parameters=[sensor_monitor_config, {
-            'use_sim_time': False,
-            # Heading drift rate of the base layer for the correction consistency
-            # check: the gyro bias of the sensor model (static and dynamic).
-            'correction_check.drift_sigma': math.hypot(
+            'use_sim_time': False,  # монотонний годинник: use_sim_time = обробка /clock 1 кГц
+            'correction_check.drift_sigma': math.hypot(  # дрейф курсу: зміщення нуля гіроскопа
                 xacro_property(robot_params, 'imu_gyro_bias_stddev'),
                 xacro_property(robot_params, 'imu_gyro_dynamic_bias_stddev')),
         }],
@@ -331,9 +301,8 @@ def generate_launch_description():
     )
 
     map_manager = OpaqueFunction(function=map_manager_node)
-    # The correction layer needs odom -> base_link from the EKF.
     start_slam_after_ekf = RegisterEventHandler(
-        OnProcessStart(target_action=ekf, on_start=[map_manager]))
+        OnProcessStart(target_action=ekf, on_start=[map_manager]))  # потрібен odom -> base_link
 
     route_driver = Node(
         package='gnssd_tools',

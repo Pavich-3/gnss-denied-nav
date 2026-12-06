@@ -1,14 +1,14 @@
 """
-The ROS-free parts of map_manager_node (unit-tested in test/test_map_manager_core.py).
+Частини map_manager_node (вузла керування картою) без ROS (тести: test/test_map_manager_core.py).
 
-* MapStore      - names and files of saved maps in one folder;
-* validate_mode_command - checks an operator's set_mode request;
-* ChildProcess  - starts and cleanly stops one supervised process
-                  (the slam_toolbox launch of the current mode).
+* MapStore      - імена та файли збережених карт в одній теці;
+* validate_mode_command - перевіряє запит оператора set_mode;
+* ChildProcess  - запускає й коректно зупиняє один контрольований процес
+                  (launch slam_toolbox для поточного режиму).
 
-Map files. One saved map <name> consists of
-    <name>.posegraph, <name>.data   slam_toolbox pose graph (needed to localize later)
-    <name>.pgm, <name>.yaml         occupancy grid image (for people and other tools)
+Файли карти. Одна збережена карта <name> складається з
+    <name>.posegraph, <name>.data   граф поз slam_toolbox (потрібен для подальшої локалізації)
+    <name>.pgm, <name>.yaml         зображення сітки зайнятості (для людей та інших інструментів)
 """
 
 import os
@@ -29,18 +29,18 @@ GRID_SUFFIXES = ('.pgm', '.yaml')
 
 
 class MapStore:
-    """Saved maps in one folder."""
+    """Збережені карти в одній теці."""
 
     def __init__(self, folder):
         self.folder = os.path.abspath(folder)
 
     @staticmethod
     def is_valid_name(name):
-        """Only letters, digits, '_' and '-': no paths, no surprises in file names."""
+        """Перевірити, що ім'я містить лише літери, цифри, '_' і '-'."""
         return bool(NAME_PATTERN.match(name or ''))
 
     def base_path(self, name):
-        """Path without extension, as slam_toolbox's serialize/deserialize expect it."""
+        """Повернути шлях без розширення, як його чекає slam_toolbox."""
         if not self.is_valid_name(name):
             raise ValueError(f'Invalid map name "{name}" (letters, digits, _ and - only)')
         return os.path.join(self.folder, name)
@@ -52,12 +52,12 @@ class MapStore:
         return [self.base_path(name) + suffix for suffix in GRID_SUFFIXES]
 
     def has_pose_graph(self, name):
-        """Tell whether the files needed to localize on map `name` exist."""
+        """Визначити, чи існують файли, потрібні для локалізації на карті `name`."""
         return self.is_valid_name(name) and all(
             os.path.isfile(path) for path in self.pose_graph_files(name))
 
     def latest_checkpoint(self):
-        """Name of the newest checkpoint_* pose graph in the folder, or None."""
+        """Повернути ім'я найновішої контрольної копії checkpoint_* або None."""
         if not os.path.isdir(self.folder):
             return None
         names = [f[:-len('.posegraph')] for f in os.listdir(self.folder)
@@ -68,14 +68,7 @@ class MapStore:
 
 
 def validate_mode_command(mode, map_name, use_base_pose, base_pose_available, store):
-    """
-    Check a set_mode request.
-
-    Returns (ok, message, resolved_map_name). Localization needs a map;
-    mapping takes one optionally (then it continues that graph). A given map
-    must exist (LAST_CHECKPOINT is resolved to the newest checkpoint), and
-    use_base_pose needs a known last valid pose.
-    """
+    """Перевірити запит set_mode; повернути (ok, message, map_name)."""
     if mode not in MODES:
         return False, f'Unknown mode "{mode}" (use "mapping" or "localization")', None
     if mode == MAPPING and not map_name:
@@ -95,7 +88,7 @@ def validate_mode_command(mode, map_name, use_base_pose, base_pose_available, st
 
 
 class ChildProcess:
-    """One supervised process in its own process group (so its children stop with it)."""
+    """Один процес у власній групі процесів, щоб нащадки зупинялися з ним."""
 
     def __init__(self, stop_timeout=10.0):
         self.stop_timeout = stop_timeout
@@ -107,7 +100,7 @@ class ChildProcess:
             raise RuntimeError('A child process is already running')
         output = open(log_file, 'a') if log_file else subprocess.DEVNULL
         self.process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT,
-                                        start_new_session=True)   # own process group
+                                        start_new_session=True)   # власна група процесів
         self.started_at = time.monotonic()
         return self.process.pid
 
@@ -122,12 +115,7 @@ class ChildProcess:
         return time.monotonic() - self.started_at if self.is_running() else 0.0
 
     def stop(self):
-        """
-        Stop the whole process group: SIGINT, then SIGTERM, then SIGKILL.
-
-        Returns the signal that finally stopped it ('none' if nothing ran).
-        Every step waits up to stop_timeout for the group to exit.
-        """
+        """Зупинити групу процесів (SIGINT, SIGTERM, SIGKILL); повернути сигнал."""
         if not self.is_running():
             self.process = None
             return 'none'
@@ -146,14 +134,12 @@ class ChildProcess:
         return 'SIGKILL'
 
     def _group_gone(self, group):
-        """Wait up to stop_timeout until no process of the group is left (children included)."""
+        """Чекати до stop_timeout, доки група процесів не зникне."""
         deadline = time.monotonic() + self.stop_timeout
         while time.monotonic() < deadline:
-            # Reap our direct child once it has exited; an unreaped (zombie)
-            # process would still count as a member of the group.
-            self.process.poll()
+            self.process.poll()  # прибрати завершений процес: зомбі ще рахується в групі
             try:
-                os.killpg(group, 0)      # signal 0 = "does anybody in the group exist?"
+                os.killpg(group, 0)      # сигнал 0 = "чи є в групі хтось живий?"
             except ProcessLookupError:
                 return True
             time.sleep(0.1)

@@ -1,32 +1,31 @@
 <?xml version="1.0"?>
 <!--
-  Differential-drive robot for the GNSS-denied localization project.
+  Робот з диференціальним приводом для проєкту локалізації без GNSS.
 
-  Link tree (all joints fixed except the two wheels):
+  Дерево ланок (усі з'єднання нерухомі, крім двох коліс):
 
-    base_link                 middle of the wheel axle
-    ├── chassis_link          box body
-    ├── left_wheel_link       continuous joint
-    ├── right_wheel_link      continuous joint
-    ├── caster_link           frictionless ball at the back
-    ├── lidar_link            2D lidar on top
-    └── imu_link              IMU inside the body
+    base_link                 середина осі коліс
+    ├── chassis_link          корпус-паралелепіпед
+    ├── left_wheel_link       з'єднання continuous
+    ├── right_wheel_link      з'єднання continuous
+    ├── caster_link           куля без тертя ззаду
+    ├── lidar_link            2D-лідар зверху
+    └── imu_link              IMU всередині корпусу
 
-  Gazebo Harmonic plugins at the end of the file:
-    DiffDrive            /cmd_vel in, /odom_raw out (its TF is NOT used)
-    JointStatePublisher  /joint_states, so robot_state_publisher can move the wheels
-    OdometryPublisher    /ground_truth, exact world pose for evaluation (TF not used)
+  Плагіни Gazebo Harmonic наприкінці файлу:
+    DiffDrive            вхід /cmd_vel, вихід /odom_raw (його TF НЕ використовується)
+    JointStatePublisher  /joint_states, щоб robot_state_publisher міг рухати колеса
+    OdometryPublisher    /ground_truth, точна поза у світі для оцінювання (TF не використовується)
 
-  All numbers come from robot_params.xacro.
+  Усі числа беруться з robot_params.xacro.
 -->
 <robot name="gnssd_robot" xmlns:xacro="http://www.ros.org/wiki/xacro">
 
   <xacro:include filename="$(find gnssd_description)/urdf/robot_params.xacro"/>
 
-  <!-- ===================== Helpers ===================== -->
+  <!-- ===================== Допоміжні макроси ===================== -->
 
-  <!-- Inertia tensors of simple solid shapes (standard textbook formulas). -->
-  <xacro:macro name="box_inertial" params="mass x y z">
+  <xacro:macro name="box_inertial" params="mass x y z">  <!-- тензори інерції простих суцільних тіл (стандартні формули з підручника) -->
     <inertial>
       <mass value="${mass}"/>
       <inertia ixx="${mass / 12 * (y*y + z*z)}" ixy="0" ixz="0"
@@ -35,8 +34,7 @@
     </inertial>
   </xacro:macro>
 
-  <!-- Cylinder whose axis is the link's z axis. -->
-  <xacro:macro name="cylinder_inertial" params="mass radius length">
+  <xacro:macro name="cylinder_inertial" params="mass radius length">  <!-- циліндр, вісь якого збігається з віссю z ланки -->
     <inertial>
       <mass value="${mass}"/>
       <inertia ixx="${mass / 12 * (3*radius*radius + length*length)}" ixy="0" ixz="0"
@@ -58,12 +56,9 @@
   <material name="wheel_black"><color rgba="0.1 0.1 0.1 1"/></material>
   <material name="sensor_blue"><color rgba="0.2 0.3 0.8 1"/></material>
 
-  <!-- ===================== Links ===================== -->
+  <!-- ===================== Ланки ===================== -->
 
-  <!-- base_link has no geometry or mass of its own. Keeping the root link
-       massless avoids the KDL warning in robot_state_publisher; Gazebo merges
-       the chassis mass into it anyway (fixed-joint lumping). -->
-  <link name="base_link"/>
+  <link name="base_link"/>  <!-- без власної геометрії й маси: безмасова коренева ланка уникає попередження KDL у robot_state_publisher; Gazebo однаково зливає в неї масу шасі (об'єднання через нерухомі з'єднання) -->
 
   <link name="chassis_link">
     <visual>
@@ -83,23 +78,23 @@
     <origin xyz="${chassis_x_offset} 0 ${chassis_z_offset}"/>
   </joint>
 
-  <!-- One wheel. side_sign = +1 for the left wheel (positive y), -1 for the right.
-       The joint frame is rolled by -90 deg so that the wheel cylinder (built
-       along z) lies along the y axis. Positive rotation then moves the robot
-       forward for both wheels, which is what DiffDrive expects. -->
+  <!-- Одне колесо. side_sign = +1 для лівого колеса (додатний y), -1 для правого.
+       Фрейм з'єднання повернуто по roll на -90 град, щоб циліндр колеса (побудований
+       уздовж z) лежав уздовж осі y. Тоді додатне обертання рухає робота
+       вперед для обох коліс, чого й очікує DiffDrive. -->
   <xacro:macro name="wheel" params="side side_sign">
     <link name="${side}_wheel_link">
       <visual>
         <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry>
         <material name="wheel_black"/>
       </visual>
-      <!-- Collision is a SPHERE of the wheel radius, not the cylinder.
-           A cylinder lying on the floor touches it along an edge, and the
-           physics engine puts the contact near the inner rim: the effective
-           track width becomes ~0.23 m instead of 0.26 m, and the robot turns
-           ~10 % faster than DiffDrive assumes. A sphere
-           touches the floor in exactly one point in the wheel's mid-plane,
-           so the real kinematics match wheel_separation. -->
+      <!-- Колізійна форма - СФЕРА радіуса колеса, а не циліндр.
+           Циліндр, що лежить на підлозі, торкається її ребром, і фізичний
+           рушій ставить контакт біля внутрішнього краю: ефективна колія
+           стає ~0.23 м замість 0.26 м, і робот повертає на ~10 % швидше,
+           ніж припускає DiffDrive (виміряно на кроці 2). Сфера торкається
+           підлоги рівно в одній точці в середній площині колеса, тож
+           реальна кінематика відповідає wheel_separation. -->
       <collision>
         <geometry><sphere radius="${wheel_radius}"/></geometry>
       </collision>
@@ -167,21 +162,20 @@
     <origin xyz="${imu_x_offset} 0 ${imu_z_offset}"/>
   </joint>
 
-  <!-- ===================== Gazebo: contact properties ===================== -->
+  <!-- ===================== Gazebo: властивості контакту ===================== -->
 
-  <!-- The caster is a passive ball: no friction, so it just slides along. -->
-  <gazebo reference="caster_link">
+  <gazebo reference="caster_link">  <!-- опорне колесо - пасивна куля: без тертя, тож просто ковзає -->
     <mu1>0.0</mu1>
     <mu2>0.0</mu2>
   </gazebo>
 
-  <!-- ===================== Gazebo: sensors ===================== -->
+  <!-- ===================== Gazebo: датчики ===================== -->
 
-  <!-- 2D lidar, 360 deg, one beam per degree.
-       max_angle stops one step short of +pi: with 360 samples spread over the
-       closed interval [-pi, pi] the first and the last beam would point in
-       the same direction. Ending at pi - 2*pi/360 gives exactly 1 deg spacing.
-       gz_frame_id makes the bridged LaserScan carry frame_id "lidar_link". -->
+  <!-- 2D-лідар, 360 град, один промінь на градус.
+       max_angle закінчується на крок раніше від +pi: при 360 відліках на
+       замкненому інтервалі [-pi, pi] перший і останній промені дивилися б
+       в один бік. Кінець у pi - 2*pi/360 дає крок рівно 1 град.
+       gz_frame_id задає LaserScan після мосту frame_id "lidar_link". -->
   <gazebo reference="lidar_link">
     <sensor name="lidar" type="gpu_lidar">
       <topic>scan</topic>
@@ -218,8 +212,8 @@
     </sensor>
   </gazebo>
 
-  <!-- Noise block shared by the three gyro axes and by the three accelerometer axes.
-       The dynamic (in-run) bias is optional; 0 switches it off. -->
+  <!-- Блок шуму, спільний для трьох осей гіроскопа і трьох осей акселерометра.
+       Динамічне зміщення (під час запуску) необов'язкове; 0 вимикає його. -->
   <xacro:macro name="imu_axis_noise"
                params="axis stddev bias_mean bias_stddev dynamic_bias_stddev:=0.0 dynamic_bias_corr_time:=0.0">
     <xacro:element xacro:name="${axis}">
@@ -234,10 +228,8 @@
     </xacro:element>
   </xacro:macro>
 
-  <!-- gz-sensors parameter for the gyro drift: the stationary value from
-       robot_params.xacro divided by sqrt(tau / 2) (see the note there). -->
   <xacro:property name="gyro_dynamic_bias_sigma_gz"
-                  value="${imu_gyro_dynamic_bias_stddev / (imu_gyro_dynamic_bias_corr_time / 2) ** 0.5}"/>
+                  value="${imu_gyro_dynamic_bias_stddev / (imu_gyro_dynamic_bias_corr_time / 2) ** 0.5}"/>  <!-- параметр gz-sensors для дрейфу гіроскопа: стаціонарне значення з robot_params.xacro, поділене на sqrt(tau / 2) (див. примітку там) -->
 
   <gazebo reference="imu_link">
     <sensor name="imu" type="imu">
@@ -272,14 +264,14 @@
     </sensor>
   </gazebo>
 
-  <!-- ===================== Gazebo: drive and joint states ===================== -->
+  <!-- ===================== Gazebo: привід і стани з'єднань ===================== -->
 
   <gazebo>
-    <!-- wheel_separation and wheel_radius are the SAME values as the geometry
-         above: the simulated odometry is exact, the error is added later by
-         odom_noise_node. The plugin always publishes a TF message on
-         tf_topic; we give it an explicit name and simply never bridge it,
-         because odom -> base_link belongs to the EKF only. -->
+    <!-- wheel_separation і wheel_radius - ТІ САМІ значення, що й у геометрії
+         вище: симульована одометрія точна, похибку пізніше додає
+         odom_noise_node. Плагін завжди публікує TF-повідомлення в tf_topic;
+         ми даємо йому явне ім'я і просто ніколи не передаємо через міст,
+         бо odom -> base_link належить лише EKF. -->
     <plugin filename="gz-sim-diff-drive-system" name="gz::sim::systems::DiffDrive">
       <left_joint>left_wheel_joint</left_joint>
       <right_joint>right_wheel_joint</right_joint>
@@ -298,10 +290,10 @@
       <topic>joint_states</topic>
     </plugin>
 
-    <!-- Ground truth for evaluation (/ground_truth). In gz-sim 8 this system
-         publishes the model's WORLD pose (no initial pose is subtracted), so
-         the frame is called "world". No noise is added. Like DiffDrive, it
-         always publishes a TF message; that topic is not bridged. -->
+    <!-- Еталонна траєкторія для оцінювання (/ground_truth). У gz-sim 8 ця система
+         публікує позу моделі у СВІТІ (початкова поза не віднімається), тому
+         фрейм називається "world". Шум не додається. Як і DiffDrive, вона
+         завжди публікує TF-повідомлення; цей топік не передається через міст. -->
     <plugin filename="gz-sim-odometry-publisher-system"
             name="gz::sim::systems::OdometryPublisher">
       <odom_topic>ground_truth</odom_topic>

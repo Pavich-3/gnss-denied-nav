@@ -1,31 +1,31 @@
 <?xml version="1.0"?>
 <!--
-  Test world: one closed indoor room, 10 m x 8 m, walls 1 m high.
+  Тестовий світ: одна замкнена кімната, 10 м x 8 м, стіни висотою 1 м.
 
-  The world origin (0, 0) is the robot's START POINT, not the centre of the
-  room. Ground truth is published in world coordinates and ATE is computed
-  without any alignment, so the start pose has to be (0, 0, yaw 0).
+  Початок координат світу (0, 0) - це ТОЧКА СТАРТУ робота, а не центр
+  кімнати. Еталонна траєкторія публікується у світових координатах, а ATE
+  обчислюється без жодного вирівнювання, тож стартова поза має бути (0, 0, yaw 0).
 
-  Top view (x to the right, y up):
+  Вигляд згори (x праворуч, y угору):
 
     y=6.5  +------------------------------------------+
            |                 |                        |
-           |   [box]         | (wall stub)    [pillar]|
+           |   [ящик]        | (виступ стіни) [колона]|
            |                 |                        |
            |        +------------------------+        |
-           |        |     central island     |        |
+           |        |   центральний острів   |        |
            |        +------------------------+        |
            |                                          |
     y=0    |  S ->                                    |
     y=-1.5 +------------------------------------------+
          x=-1.5                                     x=8.5
 
-  S = start (0, 0), facing +x along the south corridor.
-  The central island makes a closed loop route around it, which gives SLAM a
-  loop closure. The box, the pillar and the wall stub break the symmetry of
-  the room, so lidar scans from different places look different.
+  S = старт (0, 0), обличчям у бік +x уздовж південного коридору.
+  Центральний острів дає змогу проїхати навколо нього замкненим маршрутом, що дає SLAM
+  замикання циклу. Ящик, колона і виступ стіни порушують симетрію
+  кімнати, тож скани лідара з різних місць виглядають по-різному.
 
-  Everything static is one model with one link: few models = fast simulation.
+  Усе статичне - одна модель з однією ланкою: мало моделей = швидка симуляція.
 -->
 <sdf version="1.9">
   <world name="room">
@@ -35,17 +35,14 @@
       <real_time_factor>1.0</real_time_factor>
     </physics>
 
-    <!-- Systems that a Gazebo Harmonic world has to load explicitly. -->
-    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>  <!-- системи, які світ Gazebo Harmonic має завантажити явно -->
     <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
     <plugin filename="gz-sim-scene-broadcaster-system"
             name="gz::sim::systems::SceneBroadcaster"/>
-    <!-- Renders the gpu_lidar. -->
-    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">  <!-- рендерить gpu_lidar -->
       <render_engine>ogre2</render_engine>
     </plugin>
-    <!-- Computes the IMU readings. -->
-    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>  <!-- обчислює покази IMU -->
 
     <light type="directional" name="sun">
       <cast_shadows>true</cast_shadows>
@@ -71,14 +68,11 @@
       </link>
     </model>
 
-    <!-- Room centre is at (3.5, 2.5): the old centred layout shifted so that
-         the start point lands on the origin. -->
-    <model name="room">
+    <model name="room">  <!-- центр кімнати в (3.5, 2.5): старе центроване планування зсунуте так, щоб точка старту припадала на початок координат -->
       <static>true</static>
       <link name="walls">
 
-        <!-- Outer walls: 0.15 m thick, centred on the room boundary. -->
-        <collision name="north_wall">
+        <collision name="north_wall">  <!-- зовнішні стіни: товщина 0.15 м, центровані на межі кімнати -->
           <pose>3.5 6.5 0.5 0 0 0</pose>
           <geometry><box><size>10.15 0.15 1</size></box></geometry>
         </collision>
@@ -118,8 +112,7 @@
           <material><ambient>0.55 0.55 0.55 1</ambient><diffuse>0.55 0.55 0.55 1</diffuse></material>
         </visual>
 
-        <!-- Central island, 4 m x 1.6 m (x 1.5..5.5, y 1.7..3.3): the robot drives around it. -->
-        <collision name="central_island">
+        <collision name="central_island">  <!-- центральний острів, 4 м x 1.6 м (x 1.5..5.5, y 1.7..3.3): робот об'їжджає його -->
           <pose>3.5 2.5 0.5 0 0 0</pose>
           <geometry><box><size>4 1.6 1</size></box></geometry>
         </collision>
@@ -129,8 +122,7 @@
           <material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse></material>
         </visual>
 
-        <!-- Wall stub hanging from the north wall (from y=6.5 down to y=5.0). -->
-        <collision name="wall_stub">
+        <collision name="wall_stub">  <!-- виступ стіни, що відходить від північної стіни (від y=6.5 вниз до y=5.0) -->
           <pose>4.5 5.75 0.5 0 0 0</pose>
           <geometry><box><size>0.15 1.5 1</size></box></geometry>
         </collision>
@@ -140,8 +132,7 @@
           <material><ambient>0.55 0.55 0.55 1</ambient><diffuse>0.55 0.55 0.55 1</diffuse></material>
         </visual>
 
-        <!-- Two small obstacles that make the room asymmetric. -->
-        <collision name="box">
+        <collision name="box">  <!-- дві невеликі перешкоди (ящик і колона), що роблять кімнату асиметричною -->
           <pose>0 5.0 0.25 0 0 0.4</pose>
           <geometry><box><size>0.6 0.3 0.5</size></box></geometry>
         </collision>

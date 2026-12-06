@@ -1,8 +1,5 @@
-# Save the current map of the correction layer (FR-11).
-# Writes maps/<name>.posegraph + maps/<name>.data (slam_toolbox pose graph,
-# needed to localize on the map later) and maps/<name>.pgm + .yaml (occupancy grid).
-string name     # letters, digits, '_' and '-' only
+string name     # зберегти карту коригувального шару (FR-11); лише літери, цифри, '_' і '-'
 ---
 bool success
 string message
-string[] files  # paths of the written files
+string[] files  # maps/<name>.posegraph+.data (граф поз, для локалізації), .pgm+.yaml (сітка)
